@@ -4,7 +4,7 @@
 
 ## Windows에서 열기
 
-1. Unity Hub를 연 뒤 **Installs → Install Editor**에서 **Unity 6.3 LTS** 편집기를 설치합니다. 기준 버전은 `6000.3.0f1`이며, Windows 실행 스크립트는 기본 Hub 경로에 설치된 다른 6.3 LTS 패치도 찾습니다. 재생에는 추가 빌드 모듈이 필요 없습니다.
+1. Unity Hub를 연 뒤 **Installs → Install Editor**에서 **Unity 6.3 LTS** 편집기를 설치합니다. 기준 버전은 `6000.3.0f1`이며, Windows 실행 스크립트는 기본 Hub 경로에 설치된 다른 6.3 LTS 패치와 `6000.7.1f1`도 찾습니다. 새 편집기로 열면 Unity가 프로젝트 파일을 갱신할 수 있으므로 처음에는 별도의 로컬 복사본을 사용하세요. 재생에는 추가 빌드 모듈이 필요 없습니다.
 2. ZIP을 `C:\Users\hmm11199317\git\Egg_Run_Unity` 같은 전용 폴더에 압축 해제하고 `Open-Windows.cmd`를 실행합니다. Unity Hub의 **Add → Add project from disk**에서 `Assets`와 `ProjectSettings`를 포함하는 폴더를 선택해도 됩니다.
 3. Unity에서 `Assets/Scenes/Greenhouse.unity`를 연 뒤 **Play (▶)**를 누릅니다.
 

@@ -15,7 +15,11 @@ for /f "delims=" %%V in ('dir /b /ad /o-d "%EDITOR_ROOT%\6000.3.*f*" 2^>nul') do
 )
 if defined UNITY_EDITOR_PATH goto check_editor
 
-echo No Unity 6.3 LTS Editor was found in the default Unity Hub folder.
+set "WINDOWS_EDITOR=%EDITOR_ROOT%\6000.7.1f1\Editor\Unity.exe"
+if exist "%WINDOWS_EDITOR%" set "UNITY_EDITOR_PATH=%WINDOWS_EDITOR%"
+if defined UNITY_EDITOR_PATH goto check_editor
+
+echo No Unity 6.3 LTS or 6000.7.1f1 Editor was found in the default Unity Hub folder.
 echo Open Unity Hub ^> Installs ^> Install Editor and install Unity 6.3 LTS.
 echo If Unity is installed elsewhere, open the project in Unity Hub ^> Projects ^> Add.
 echo Or pass the full path to Unity.exe as the first argument.

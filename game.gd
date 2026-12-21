@@ -3,7 +3,7 @@ extends Node3D
 const World := preload("res://world.gd")
 const Progress := preload("res://progress.gd")
 const FONT := preload("res://art/korean.otf")
-const RELEASE_URL := "https://github.com/8006169054/Egg_Run/releases"
+const Updater := preload("res://updater.gd")
 const EGG_NAMES := ["새싹 알", "물빛 알", "햇살 알"]
 const PET_NAMES := ["새싹콩", "물방울", "해송이"]
 const EGG_REWARDS := [35, 45, 55]
@@ -17,6 +17,7 @@ enum State { EXPLORE, CHASE }
 var state := State.EXPLORE
 var world := World.new()
 var progress := Progress.new()
+var updater := Updater.new()
 var near_egg := -1
 var held_egg := -1
 var ghost_time := 0.0
@@ -53,6 +54,8 @@ func _ready() -> void:
 	add_child(world)
 	world.build()
 	build_hud()
+	add_child(updater)
+	updater.status_changed.connect(refresh_update_panel)
 	update_hud()
 
 
@@ -212,6 +215,8 @@ func moving_axis() -> Vector2:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		clear_stick()
+	elif what == NOTIFICATION_APPLICATION_RESUMED and is_node_ready():
+		updater.retry_after_permission.call_deferred()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
 		toggle_panel("설정")
 
@@ -285,6 +290,7 @@ func build_hud() -> void:
 	panel_title = make_label(panel, "", Rect2(25, 14, 365, 53), 32, GOLD)
 	panel_body = make_label(panel, "", Rect2(27, 86, 475, 185), 24, PAPER)
 	panel_body.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	panel_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel_action = make_button(panel, "", Rect2(27, 277, 472, 54), panel_primary, GOLD)
 	make_button(panel, "닫기", Rect2(413, 20, 86, 45), close_panel)
 	panel.hide()
@@ -401,8 +407,15 @@ func refresh_panel() -> void:
 			panel_action.disabled = progress.speed_level >= Progress.MAX_SPEED_LEVEL or progress.coins < cost
 			panel_action.text = "동전 %d개로 달리기 강화" % cost if progress.speed_level < Progress.MAX_SPEED_LEVEL else "최고 단계"
 		"설정":
-			panel_body.text = "진행 상황은 기기에 자동으로 저장돼요.\n새 버전은 인터넷에 연결한 뒤\n브라우저에서 확인하세요."
-			panel_action.text = "업데이트 확인"
+			var prompt := "인터넷에 연결한 상태에서\n새 버전을 확인할 수 있어요."
+			panel_body.text = "진행 상황은 기기에 자동으로 저장돼요.\n\n" + (prompt if updater.status.is_empty() else updater.status)
+			panel_action.text = "진행 중…" if updater.busy else "업데이트 확인"
+			panel_action.disabled = updater.busy
+
+
+func refresh_update_panel() -> void:
+	if overlay == "설정":
+		refresh_panel()
 
 
 func panel_primary() -> void:
@@ -420,8 +433,7 @@ func panel_primary() -> void:
 			if result == OK:
 				show_message("달리기 속도가 빨라졌어요!", 3.5)
 		"설정":
-			if OS.shell_open(RELEASE_URL) != OK:
-				show_message("브라우저를 열 수 없어요.", 3.0)
+			updater.check_for_update()
 	if result != OK:
 		show_message("변경을 저장하지 못했어요.", 3.0)
 	update_hud()

@@ -252,8 +252,6 @@ func moving_axis() -> Vector2:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		clear_stick()
-	elif what == NOTIFICATION_APPLICATION_RESUMED and is_node_ready():
-		updater.retry_after_permission.call_deferred()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
 		toggle_panel("설정")
 

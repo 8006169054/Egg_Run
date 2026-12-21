@@ -1,19 +1,21 @@
 config_version=5
 
 [application]
-config/name="Steal An Egg & Run"
+config/name="알 들고 튀어!"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="godot/app_userdata/Steal An Egg & Run"
 run/main_scene="res://main.tscn"
 config/icon="res://art/icon.svg"
 config/quit_on_go_back=false
 
 [display]
-window/size/viewport_width=480
-window/size/viewport_height=850
+window/size/viewport_width=1152
+window/size/viewport_height=648
 window/stretch/mode="canvas_items"
-window/handheld/orientation=1
+window/handheld/orientation=0
 
 [input_devices]
-pointing/emulate_mouse_from_touch=true
+pointing/emulate_mouse_from_touch=false
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

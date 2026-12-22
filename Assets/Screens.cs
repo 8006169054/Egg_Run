@@ -4,7 +4,7 @@ using UnityEngine;
 // The display: buttons, windows, picture book, laboratory and base decorating.
 public partial class Game
 {
-    string panel = ""; // crack, meet, name, dex, kind, full, tools, shop, series, heroes, sell, merge, board, again, lab, deco
+    string panel = ""; // crack, meet, name, dex, kind, full, tools, shop, series, heroes, sell, merge, board, again, lab, deco, quit
     float panelTime, cardUntil;
     int focus, page, series, dexKind, victim, confirm, matA = -1, matB = -1, picked = -1;
     Pet card;
@@ -119,7 +119,14 @@ public partial class Game
         else if (panel == "name") Open("meet");
         else if (panel == "deco") EndDeco(false);
         else if (panel == "again") LeaveHeist();
+        else if (panel == "" && caught < 0) Open("quit");
         else if (panel != "crack") Close();
+    }
+
+    void Quit()
+    {
+        Persist();
+        Application.Quit();
     }
 
     void OpenFull()
@@ -295,7 +302,7 @@ public partial class Game
         float W = Screen.width / GuiScale;
         float left = Screen.safeArea.xMin / GuiScale + 20, right = Screen.safeArea.xMax / GuiScale - 20;
 
-        if (story >= 0)
+        if (story >= 0 && panel == "")
         {
             Box(new Rect(0, 0, W, 720), new Color(.1f, .12f, .25f, .88f), 0);
             Text(new Rect(W / 2 - 450, 220, 900, 200), Story[story], 38, Color.white);
@@ -317,7 +324,6 @@ public partial class Game
         Pill(new Rect(left, 18, w, 42));
         Icon("coin", new Vector2(left + 24, 39), 28);
         Plain(new Rect(left + 44, 18, w - 56, 42), Num(save.coins), 25, Color.white, TextAnchor.MiddleLeft);
-        Text(new Rect(left + 4, 62, 300, 22), $"초당 +{Num(Rules.TotalIncome(save))}  ·  펫 {save.friends.Count}/{Rules.Slots(save)}  ·  알 {save.eggs.Count}/{Rules.Nests(save)}", 17, Color.white, TextAnchor.MiddleLeft);
     }
 
     void Field(float W, float left, float right)
@@ -351,17 +357,24 @@ public partial class Game
             var r = new Rect(W / 2 - 210, 100, 420, 124);
             Pill(r);
             Text(new Rect(r.x, r.y + 6, 420, 44), top ? "최고 속도예요!" : $"속도 {PlayerSpeed:0.#} → {Rules.Speed(save.speedLv + 1):0.#}", 30, Color.white);
-            Box(new Rect(r.x + 24, r.y + 54, 372, 28), C(0x1B2340), 14);
-            float fill = top ? 1 : (float)(save.train / Rules.TrainNeed(save.speedLv));
-            Box(new Rect(r.x + 28, r.y + 58, Mathf.Max(20, 364 * fill), 20), C(0x6BF07F), 10);
-            bool poor = save.coins < 1;
-            Text(new Rect(r.x, r.y + 86, 420, 38), top ? "더 먼 지역을 열면 또 훈련할 수 있어요" : poor ? "코인이 다 떨어졌어요. 코인을 모아 와요!" : $"남은 훈련비 {Num(System.Math.Ceiling(Rules.TrainCost(save.speedLv) * (1 - fill)))} 코인 · 톡톡 두드려요!", 20, C(poor && !top ? 0xFF9A8A : 0xFFE45C));
+            for (int i = 0; i < Rules.TrainSteps; i++) Box(new Rect(r.x + 24 + i * 75, r.y + 54, 72, 28), C(top || i < save.train ? 0x6BF07F : 0x1B2340), 10);
+            bool poor = !CanTrain;
+            double rate = Rules.TrainRate(save.speedLv);
+            if (cueLeft > 0 && !poor && fallen < 0)
+            {
+                float grow = Mathf.Sin(Time.time * 18) * 6;
+                var c = new Rect(W / 2 - 150 - grow, 236 - grow, 300 + grow * 2, 84 + grow * 2);
+                Box(c, C(0xFF8A3D), 30);
+                Text(new Rect(c.x, c.y, c.width, c.height - 12), "지금이야! 눌러요!", 36, Color.white);
+                Box(new Rect(W / 2 - 120, 300, 240 * cueLeft / CueTime, 8), Color.white, 4);
+            }
+            Text(new Rect(r.x, r.y + 86, 420, 38), top ? "더 먼 지역을 열면 또 훈련할 수 있어요" : poor ? "코인이 다 떨어졌어요. 코인을 모아 와요!" : $"1초에 {(rate < 100 ? rate.ToString("0.#") : Num(rate))} 코인 · 신호가 뜨면 눌러요", 20, C(poor && !top ? 0xFF9A8A : 0xFFE45C));
         }
 
         Coins(left);
         // top centre: weather or the way out
         string top2 = heist == 2 ? $"출구까지 {Mathf.Max(0, player.position.z - ArenaZ - 3):0}" : heist == 1 ? "거대 알에 살금살금 다가가요" : ev >= 0 ? $"{EventName[ev]} · {evLeft:0}초\n{EventHelp[ev]}" : evNext >= 0 ? $"곧 {EventName[evNext]}!" : "";
-        if (top2 != "") { Pill(new Rect(W / 2 - 180, 18, 360, 58)); Plain(new Rect(W / 2 - 180, 18, 360, 58), top2, 19, Color.white); }
+        if (top2 != "") { var r = new Rect(W / 2 - 180, 18, 360, 58); Pill(r); Plain(r, top2, 19, Color.white); }
 
         // the way home, because the view can turn
         if (heist == 0 && player.position.z > 4)
@@ -387,7 +400,7 @@ public partial class Game
                 Price(new Rect(right - 222, 68, 222, 42), "lock", Rules.Biome[save.biomes], Num(gateCost), save.coins >= gateCost, BuyGate);
             }
             float mx = left; // a row of small round menu buttons
-            void Menu(string icon, string label, System.Action a) { Tile(new Rect(mx, 92, 50, 50), icon, label, a); mx += 60; }
+            void Menu(string icon, string label, System.Action a) { Tile(new Rect(mx, 72, 50, 50), icon, label, a); mx += 60; }
             Menu("book", "도감", () => { page = 0; Open("dex"); });
             if (AtBase && caught < 0)
             {
@@ -424,7 +437,7 @@ public partial class Game
             Pill(r);
             Picture(new Rect(r.x + 8, r.y + 6, 72, 72), card.kind, card.look, true);
             Plain(new Rect(r.x + 86, r.y + 8, 160, 28), Rules.Title(card), 18, card.look > 0 ? C(0xFFE08A) : Color.white, TextAnchor.MiddleLeft);
-            Plain(new Rect(r.x + 86, r.y + 34, 160, 44), $"초당 +{Num(Rules.Income(card))}" + (cardNew ? "\n새로 발견!" : ""), 15, C(0x9CF0B8), TextAnchor.MiddleLeft);
+            Plain(new Rect(r.x + 86, r.y + 34, 160, 44), $"동행하면 분당 +{Num(Rules.Income(card))}" + (cardNew ? "\n새로 발견!" : ""), 15, C(0x9CF0B8), TextAnchor.MiddleLeft);
         }
 
         if (caught < 0)
@@ -435,8 +448,13 @@ public partial class Game
                 float wait = toolReady - Time.time;
                 Round(new Rect(right - 200, 614, 82, 82), wait > 0 ? "" : "toy", wait > 0 ? $"{Mathf.Ceil(wait):0}" : ToolName[save.tool], wait <= 0, UseTool);
             }
+            if (NearNest() is Nest egg)
+            {
+                Label3D(egg.pos + Vector3.up * (1.6f + Art.EggSize(egg.egg) * 1.4f), Rules.Grade(egg.egg) + " 알", C(RareCol[Rules.Tier(egg.egg)]), 24);
+                Round(new Rect(right - 104, 484, 100, 100), "egg", "훔치기", true, Steal); // away from the put-down button, so a double tap does no harm
+            }
             if (CanLay) Round(new Rect(right - 196, 522, 78, 78), "egg", "내려놓기", true, LayEgg);
-            if (Mathf.Abs(camYaw) > 25) Button(new Rect(right - 104, 546, 100, 36), "정면 보기", true, () => { camYaw = 0; camPitch = 21; }, 0x33415F, 17);
+            if (Mathf.Abs(camYaw) > 25) Button(new Rect(right - 104, 436, 100, 36), "정면 보기", true, () => { camYaw = 0; camPitch = 21; }, 0x33415F, 17);
         }
         if (finger >= 0)
         {
@@ -461,10 +479,10 @@ public partial class Game
             var p = save.friends[focus];
             Card(new Rect(x - 300, 400, 600, 236), C(0x35518F));
             Text(new Rect(x - 300, 408, 600, 46), Rules.Title(p), 36, C(RareCol[Rules.Tier(p.kind)]));
-            Text(new Rect(x - 300, 452, 600, 36), $"{Rules.Title(p.kind, p.look)} · 초당 +{Num(Rules.Income(p))} 코인", 23, Color.white);
+            Text(new Rect(x - 300, 452, 600, 36), $"{Rules.Title(p.kind, p.look)} · 함께 걸으면 분당 +{Num(Rules.Income(p))} 코인", 23, Color.white);
             bool with = save.companion == p.id;
             Button(new Rect(x - 275, 500, 265, 60), "이름 짓기", true, () => { typed = p.name; Open("name"); }, 0x3E8BF0);
-            Button(new Rect(x + 10, 500, 265, 60), with ? "기지에서 쉬기" : "함께 걷기", true, () => { save.companion = with ? -1 : p.id; RefreshBuddy(); Persist(); }, 0xFF8A3D);
+            Button(new Rect(x + 10, 500, 265, 60), with ? "함께 걷는 중" : "함께 걷기", !with, () => { save.companion = p.id; RefreshBuddy(); Persist(); }, 0xFF8A3D);
             Button(new Rect(x - 160, 568, 320, 58), "탐험 계속", true, Close);
             return;
         }
@@ -528,12 +546,20 @@ public partial class Game
                 Box(r, C(save.goal == key ? 0x7B5BE6 : have ? 0x4A6BB8 : 0x243763), 18);
                 Picture(new Rect(r.x + 4, r.y + 8, 170, 170), dexKind, l, have);
                 Text(new Rect(r.x + 170, r.y + 10, 168, 40), Rules.Look[l], 25, have ? C(0xFFE45C) : Color.white);
-                Text(new Rect(r.x + 170, r.y + 52, 168, 110), have ? $"초당 +{Num(Rules.Income(dexKind, l))}" : "알 10개마다\n도장 1개\n원하는 모습!", 19, Color.white);
+                Text(new Rect(r.x + 170, r.y + 52, 168, 110), have ? $"분당 +{Num(Rules.Income(dexKind, l))}" : "알 10개마다\n도장 1개\n원하는 모습!", 19, Color.white);
                 Button(new Rect(r.x + 10, r.y + 180, 156, 48), save.goal == key ? "목표 풀기" : "목표로!", true, () => { save.goal = save.goal == key ? -1 : key; Persist(); }, 0x3E8BF0, 20);
                 bool can = Rules.CanStamp(save, dexKind);
                 Button(new Rect(r.x + 176, r.y + 180, 156, 48), confirm == look ? "정말 쓸까요?" : "도장 쓰기", can, () => { if (!Rules.CanStamp(save, dexKind)) return; if (confirm == look) Stamp(dexKind, look); else confirm = look; }, 0xFF8A3D, 20);
             }
             Button(new Rect(x + 390, 38, 150, 50), "뒤로", true, Back, 0xE8483F);
+        }
+        if (panel == "quit")
+        {
+            Card(new Rect(x - 290, 210, 580, 270), C(0x35518F));
+            Text(new Rect(x - 290, 232, 580, 60), "게임을 끝낼까요?", 38, C(0xFFE45C));
+            Text(new Rect(x - 290, 292, 580, 50), "지금까지 한 것은 저장돼요. 알은 계속 부화해요!", 22, Color.white);
+            Button(new Rect(x - 265, 372, 255, 76), "계속하기", true, Close);
+            Button(new Rect(x + 10, 372, 255, 76), "끝내기", true, Quit, 0xE8483F);
         }
         if (panel == "full")
         {
@@ -768,7 +794,7 @@ public partial class Game
             bool met = Rules.Knows(save, kind);
             Picture(new Rect(box.x + 95, box.y + 10, 240, 240), kind, 0, true);
             Text(new Rect(box.x, box.y + 250, 430, 44), Rules.PetName[kind], 30, C(0xFFE45C));
-            Text(new Rect(box.x, box.y + 294, 430, 50), met ? "이미 만난 펫이에요!\n다른 모습은 도감에서 도장으로 만나요" : $"초당 +{Num(Rules.Income(kind, 0))} · 첫 만남 선물: 도장 1개", 19, Color.white);
+            Text(new Rect(box.x, box.y + 294, 430, 50), met ? "이미 만난 펫이에요!\n다른 모습은 도감에서 도장으로 만나요" : $"분당 +{Num(Rules.Income(kind, 0))} · 첫 만남 선물: 도장 1개", 19, Color.white);
             if (!met) Button(new Rect(box.x + 65, box.y + 360, 300, 70), "만나기", true, FuseNow);
         }
         else if (matA >= 0 || matB >= 0)

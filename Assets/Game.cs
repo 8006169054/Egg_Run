@@ -187,7 +187,7 @@ public partial class Game : MonoBehaviour
         float dt = Mathf.Min(Time.deltaTime, .05f);
         Mood(dt * 2);
         if (story >= 0) return;
-        save.coins += Rules.TotalIncome(save) * dt;
+        save.coins += Rules.TotalIncome(save) / 60 * dt; // earned by the minute
         saveTimer += dt;
         if (saveTimer > 5) Persist();
         UpdateBits(dt);
@@ -221,11 +221,13 @@ public partial class Game : MonoBehaviour
             vel = Vector3.zero;
             player.SetPositionAndRotation(Treadmill + Vector3.up * .42f, Quaternion.Euler(0, 180, 0)); // face the camera
             yaw = 180;
-            bool training = save.speedLv < Rules.SpeedCap(save);
-            AnimateRun(training ? PlayerSpeed : 0, false, dt);
-            if (training) Train(dt);
+            if (fallen >= 0) { UpdateFall(dt); return; }
+            AnimateRun(CanTrain ? PlayerSpeed : 0, false, dt);
+            if (CanTrain) UpdateTraining(dt);
             return;
         }
+        if (cueLeft > 0) NextCue();
+        if (fallen >= 0) { fallen = -1; stars.gameObject.SetActive(false); }
         if (joyDir.sqrMagnitude > .01f) boxed = 0;
         Vector3 from = player.position; from.y = 0;
         float slow = 1, slip = 0;
@@ -258,6 +260,7 @@ public partial class Game : MonoBehaviour
     void Jump()
     {
         if (py > 0 || vy > 0 || stun > 0 || caught >= 0 || floating > 0 || panel != "") return;
+        if (Training) { TapTraining(); return; }
         boxed = 0;
         vy = 11;
         sound.PlayOneShot(sJump);
@@ -277,15 +280,23 @@ public partial class Game : MonoBehaviour
     void UpdateNests(float dt)
     {
         foreach (var n in nests)
-        {
-            if (n.egg < 0) { if ((n.respawn -= dt) <= 0) FillNest(n); continue; }
-            if (carried < 0 && stun <= 0 && caught < 0 && Dist(player.position, n.pos) < 1.7f) Take(n);
-        }
+            if (n.egg < 0 && (n.respawn -= dt) <= 0) FillNest(n);
     }
+
+    // The egg in front of the player: only the button (F on a PC) picks it up, never walking over it.
+    Nest NearNest()
+    {
+        if (carried >= 0 || stun > 0 || caught >= 0 || heist > 0 || panel != "") return null;
+        Nest best = null; float d = 2.8f;
+        foreach (var n in nests) { float m = Dist(player.position, n.pos); if (n.egg >= 0 && m < d) { d = m; best = n; } }
+        return best;
+    }
+
+    void Steal() { var n = NearNest(); if (n != null) Take(n); }
 
     void Take(Nest n)
     {
-        if (save.pending.Count > 0) { if (Time.time > toastUntil) Say("기다리는 알의 둥지를 먼저 정해 주세요!"); return; }
+        if (save.pending.Count > 0) { Say("기다리는 알의 둥지를 먼저 정해 주세요!"); return; }
         Carry(n.egg, n.look); carriedFrom = n.biome; carriedNest = n;
         Destroy(n.eggGo); n.egg = -1; n.respawn = 6;
         Wake(n.biome);
@@ -706,11 +717,64 @@ public partial class Game : MonoBehaviour
 
     void Drop() { carried = -1; if (carriedGo) Destroy(carriedGo); carriedGo = null; }
 
-    void Train(double seconds)
+    // Seconds until the next signal, seconds left to answer it, seconds until the next payment.
+    float cueIn = 3, cueLeft, payIn = 1;
+    const float CueTime = 1.3f;
+    bool CanTrain => save.speedLv < Rules.SpeedCap(save) && save.coins >= Rules.TrainRate(save.speedLv);
+    void NextCue() { cueLeft = 0; cueIn = UnityEngine.Random.Range(3f, 6f); }
+
+    // A missed signal: flat on the belt, a moment under the stars, up again and on with the run.
+    float fallen = -1;
+    void Fall(string why)
     {
-        if (!Rules.Train(save, seconds)) return;
-        sound.PlayOneShot(sHatch);
-        Say($"훈련 성공! 속도 {PlayerSpeed:0.#}");
+        fallen = 0;
+        NextCue();
+        sound.PlayOneShot(sBoing);
+        Say(why);
+    }
+
+    void UpdateFall(float dt)
+    {
+        float was = fallen, t = fallen += dt;
+        float down = t < .3f ? t * t / .09f : 1 - Mathf.SmoothStep(0, 1, (t - 1.3f) / .5f);
+        float flail = t < .3f ? 1 : 0, dizzy = Mathf.Clamp01((t - 1.7f) * 8) * Mathf.Clamp01((2.3f - t) * 8);
+        var r = rigs[player];
+        AnimateRun(0, false, dt);
+        player.SetPositionAndRotation(player.position + Vector3.up * (.4f * down), Quaternion.Euler(0, 180, Mathf.Sin(t * 22) * 5 * dizzy) * Quaternion.Euler(86 * down, 0, 0));
+        for (int i = 0; i < 2; i++)
+        {
+            float side = i == 0 ? 1 : -1;
+            r.arms[i].localRotation = Quaternion.Euler(-165 * down + Mathf.Sin(t * 45 + i * 3) * 30 * flail, 0, side * 25 * down);
+            r.legs[i].localRotation = Quaternion.Euler(-side * 28 * flail + Mathf.Max(0, Mathf.Sin(t * 9 + i * 3)) * 35 * down * (1 - flail), 0, side * 9 * down);
+        }
+        if (was < .3f && t >= .3f) { shake = .25f; Burst(player.position + Vector3.back * 1.5f, C(0xE8D8A8), 14, 5); }
+        stars.gameObject.SetActive(t > .35f && t < 2.2f);
+        stars.SetPositionAndRotation(Treadmill + new Vector3(0, Mathf.Lerp(3.2f, 1.6f, down), -2.2f * down), Quaternion.Euler(0, t * 260, 0));
+        if (t < 2.3f) return;
+        fallen = -1;
+        stars.gameObject.SetActive(false);
+    }
+
+    void UpdateTraining(float dt)
+    {
+        if ((payIn -= dt) <= 0) { payIn += 1; Rules.PayTraining(save); }
+        if (cueLeft > 0)
+        {
+            if ((cueLeft -= dt) > 0) return;
+            Fall("놓쳤어요! 일어나서 다시 달려요");
+        }
+        else if ((cueIn -= dt) <= 0) { cueLeft = CueTime; sound.PlayOneShot(sPick); }
+    }
+
+    void TapTraining()
+    {
+        if (!CanTrain || fallen >= 0) return;
+        if (cueLeft <= 0) { Fall("너무 빨라요! 신호가 뜨면 눌러요"); return; } // so tapping all the time does not help
+        NextCue();
+        bool great = UnityEngine.Random.value < Rules.TrainGreat, level = Rules.TrainHit(save, great);
+        Burst(player.position + Vector3.up * 2, C(great ? 0xFFE14D : 0x6BF07F), great ? 24 : 12, 6);
+        sound.PlayOneShot(level ? sHatch : sBuy);
+        Say(level ? $"훈련 성공! 속도 {PlayerSpeed:0.#}" : great ? "대성공! 두 칸이 찼어요" : "성공! 한 칸이 찼어요");
         Persist();
     }
 
@@ -843,13 +907,14 @@ public partial class Game : MonoBehaviour
         joyDir = panel == "" ? Vector2.ClampMagnitude(joyDir, 1) : Vector2.zero;
         if (Input.GetKeyDown(KeyCode.Space)) Jump();
         if (Input.GetKeyDown(KeyCode.E)) UseTool();
+        if (Input.GetKeyDown(KeyCode.F)) Steal();
         if (Input.GetKeyDown(KeyCode.Q)) LayEgg();
         if (Input.GetKeyDown(KeyCode.Escape)) Back();
     }
 
     void Press(Vector2 p, int id)
     {
-        if (story >= 0)
+        if (story >= 0 && panel == "")
         {
             if (++story >= Story.Length) { story = -1; save.seenIntro = true; Persist(); }
             return;
@@ -859,7 +924,7 @@ public partial class Game : MonoBehaviour
         if (panel == "crack") { panelTime = 9; return; }
         if (panel == "deco") { PickDeco(p); finger = id; return; }
         if (panel != "") return;
-        if (Training) Train(Rules.TapBonus);
+        if (Training) TapTraining();
         if (p.x > Screen.width * .5f) { if (lookFinger < 0) { lookFinger = id; lookLast = p; } } // right half turns the view, left half walks
         else if (finger < 0) { finger = id; joyFrom = p; }
     }

@@ -5,6 +5,15 @@ using UnityEditor.SceneManagement;
 
 public static class Builder
 {
+    // Always sideways, and it flips over when the phone is turned around.
+    public static void Turning()
+    {
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+        PlayerSettings.allowedAutorotateToLandscapeLeft = PlayerSettings.allowedAutorotateToLandscapeRight = true;
+        PlayerSettings.allowedAutorotateToPortrait = PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+        AssetDatabase.SaveAssets();
+    }
+
     [MenuItem("Egg/Build APK")]
     public static void Apk()
     {
@@ -24,9 +33,10 @@ public static class Builder
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.family.eggrescue");
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-        PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+        Turning();
         PlayerSettings.stripEngineCode = false; // everything is created from code, so nothing in the scene marks modules as used
-        PlayerSettings.bundleVersion = "1.0.0";
+        PlayerSettings.bundleVersion = "1.1.0";
+        PlayerSettings.Android.bundleVersionCode = 2; // raise both for every release
         EditorUserBuildSettings.buildAppBundle = false;
 
         System.IO.Directory.CreateDirectory("Builds");

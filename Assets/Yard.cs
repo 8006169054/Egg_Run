@@ -50,8 +50,9 @@ public partial class Game
             if (save.metFirst) OpenEgg(i);
             else if (Chaser() == null && caught < 0 && heist == 0) { panel = "crack"; focus = i; panelTime = 0; return; }
         }
-        if (player.position.z > 45) return; // nobody is looking
         SyncYard();
+        if (Rules.Lead(save)) { RefreshBuddy(); Persist(); } // the first pet, or after the last one was sold
+        if (player.position.z > 45) return; // nobody is looking
         foreach (var p in save.friends)
         {
             var w = herd[p.id];

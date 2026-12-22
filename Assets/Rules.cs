@@ -23,8 +23,8 @@ public class Save
     public int wallColor;
     public bool planetSky;
     public float eventClock;
-    public int hero;
-    public List<int> heroes = new List<int>(); // bought characters; number 0 is free
+    public int hero = 1; // everyone starts as the dinosaur explorer
+    public List<int> heroes = new List<int>(); // owned characters; number 0 is always free
 }
 
 // Game balance. Tune the numbers here.
@@ -71,20 +71,25 @@ public static class Rules
     public static float Speed(int lv) => 8f + 0.5f * lv;
     public static int SpeedCap(Save s) => 36 + 6 * Math.Max(0, s.biomes - 5); // grows with every region past the volcano
     public static double SpeedCost(int lv) => Math.Floor(15 * Math.Pow(1.35, lv));
-    public static double TrainNeed(int lv) => Math.Min(600, 10 * Math.Pow(1.125, lv)); // seconds on the treadmill
-    public const double TapBonus = .4;
+    public static double TrainCost(int lv) => Math.Floor(SpeedCost(lv) / 2); // half the price of buying the level, when no signal is missed
 
-    public static double TrainCost(int lv) => Math.Floor(SpeedCost(lv) / 2); // half the price of buying the level, paid bit by bit
-
-    // Adds training time for as long as the coins last. Returns true when it earns a speed level.
-    public static bool Train(Save s, double seconds)
+    // Training is like fishing: every second costs coins, and only a tap at the right moment fills a step of the gauge.
+    public const int TrainSteps = 5;
+    public const double TrainGreat = .1; // chance that a hit counts twice
+    public static double TrainRate(int lv) => TrainCost(lv) / 25; // coins a second; a level takes about 25 seconds without a miss
+    public static bool PayTraining(Save s)
     {
-        if (s.speedLv >= SpeedCap(s)) { s.train = 0; return false; }
-        double need = TrainNeed(s.speedLv), rate = TrainCost(s.speedLv) / need;
-        seconds = Math.Max(0, Math.Min(seconds, Math.Min(need - s.train, s.coins / rate)));
-        s.train += seconds;
-        s.coins = Math.Max(0, s.coins - seconds * rate);
-        if (s.train < need - 1e-6) return false;
+        if (s.speedLv >= SpeedCap(s) || s.coins < TrainRate(s.speedLv)) return false;
+        s.coins -= TrainRate(s.speedLv);
+        return true;
+    }
+
+    // Returns true when the hit earns a speed level.
+    public static bool TrainHit(Save s, bool great)
+    {
+        if (s.speedLv >= SpeedCap(s)) return false;
+        s.train += great ? 2 : 1;
+        if (s.train < TrainSteps) return false;
         s.train = 0;
         s.speedLv++;
         return true;
@@ -109,11 +114,21 @@ public static class Rules
         return 0;
     }
 
+    // Only the pet that walks along earns coins.
     public static double TotalIncome(Save s)
     {
-        double t = 0;
-        foreach (var p in s.friends) t += Income(p);
-        return t;
+        var p = s.friends.Find(f => f.id == s.companion);
+        return p == null ? 0 : Income(p);
+    }
+
+    // Somebody always walks along: the best earner, until the player picks another. True when that changed.
+    public static bool Lead(Save s)
+    {
+        if (s.friends.Count == 0 || s.friends.Exists(f => f.id == s.companion)) return false;
+        var best = s.friends[0];
+        foreach (var f in s.friends) if (Income(f) > Income(best)) best = f;
+        s.companion = best.id;
+        return true;
     }
 
     public static bool Knows(Save s, int kind) { for (int l = 0; l < 6; l++) if (s.dex.Contains(kind * 6 + l)) return true; return false; }
@@ -292,7 +307,7 @@ public static class Rules
     public static readonly string[] HeroName = { "우사기", "공룡 탐험가", "곰돌이", "토끼 모자", "개구리",
         "수달 방울이", "날다람쥐 밤비", "꿀벌 콩이", "바다표범 소금이", "여우 단풍이",
         "치이카와", "하치와레", "랏코", "모몽가", "시사", "쿠리만쥬", "세이렌", "후루혼야", "장수풍뎅이" };
-    public static readonly double[] HeroCost = { 0, 100, 500, 3000, 2e4, 250, 750, 1500, 5000, 10000,
+    public static readonly double[] HeroCost = { 0, 0, 500, 3000, 2e4, 250, 750, 1500, 5000, 10000,
         100, 250, 500, 750, 1500, 2500, 5000, 7500, 10000 };
     public static readonly string[] Series = { "먼작귀", "탐험가 옷장", "숲속 친구들" };
     public static readonly int[] HeroSeries = { 0, 1, 1, 1, 1, 2, 2, 2, 2, 2,
@@ -317,7 +332,9 @@ public static class Rules
     {
         foreach (int k in s.pets) { s.friends.Add(new Pet { id = s.nextId++, kind = k }); s.hatched++; s.returns++; s.metFirst = true; }
         s.pets.Clear();
-        if (s.hero < 0 || s.hero >= HeroName.Length || !HasHero(s, s.hero)) s.hero = 0;
+        s.train = Math.Max(0, Math.Min(TrainSteps - 1, Math.Floor(s.train))); // it used to count seconds
+        if (!s.heroes.Contains(1)) { s.heroes.Add(1); if (s.hero == 0) s.hero = 1; } // once: older saves began as number 0
+        if (s.hero < 0 || s.hero >= HeroName.Length || !HasHero(s, s.hero)) s.hero = 1;
         // older saves kept eggs among the pets, and a pet could be waiting
         var moved = s.friends.FindAll(p => p.IsEgg);
         s.friends.RemoveAll(p => p.IsEgg);
@@ -380,7 +397,7 @@ public static class Rules
         s.eggs[2].look = 3; Ok(Sell(s, 2) == 30 && s.coins == 80 && s.eggs.Count == 7 && s.pending.Count == 0 && s.eggs.TrueForAll(p => s.eggs.FindAll(q => q.nest == p.nest).Count == 1), "the waiting egg takes the sold one's nest");
         Ok(Sell(s, 0) == 0 && s.coins == 80, "nothing to sell twice");
         while (AddFriend(s, 0, 0) >= 0) { }
-        Ok(s.friends.Count == 12 && TotalIncome(s) == 12 + s.friends[0].look && Hatch(s, 0) == -1 && s.eggs.Count == 7, "a full yard keeps the egg closed");
+        Ok(s.friends.Count == 12 && TotalIncome(s) == 0 && Lead(s) && !Lead(s) && TotalIncome(s) == Income(s.friends[0]) && Hatch(s, 0) == -1 && s.eggs.Count == 7, "a full yard keeps the egg closed");
         var e = new Save { metFirst = true };
         AddEgg(e, 3, 1);
         Ok(HatchLeft(e.eggs[0]) > 4790 && SellPrice(e.eggs[0]) == 1200 && TimeText(28799) == "7시간 59분" && TimeText(61) == "1분 1초", "a legend takes 80 minutes");
@@ -394,7 +411,7 @@ public static class Rules
         for (int i = 0; i < 7; i++) was.friends.Add(new Pet { id = 50 + i, hatchAt = Now() + 99 });
         was.friends.Add(new Pet { id = 60, kind = 1 }); was.pending.Add(new Pet { id = 61, kind = 2 });
         Upgrade(was); Upgrade(was);
-        Ok(was.eggs.Count == 7 && Nests(was) == 7 && was.friends.Count == 2 && was.pending.Count == 0 && TotalIncome(was) == 13, "eggs of an older save move to nests");
+        Ok(was.eggs.Count == 7 && Nests(was) == 7 && was.friends.Count == 2 && was.pending.Count == 0 && Lead(was) && was.companion == 61 && TotalIncome(was) == 10, "eggs of an older save move to nests");
         Discover(s, 0, 0);
         Ok(!CanStamp(s, 0), "no stamp when the yard is full");
         s.friends.RemoveAt(11);
@@ -407,7 +424,7 @@ public static class Rules
         var old = new Save();
         old.pets.AddRange(new[] { 0, 5 });
         Upgrade(old); Upgrade(old);
-        Ok(old.friends.Count == 2 && old.pets.Count == 0 && old.dex.Count == 2 && TotalIncome(old) == 19, "old save converts once");
+        Ok(old.friends.Count == 2 && old.pets.Count == 0 && old.dex.Count == 2 && Lead(old) && TotalIncome(old) == 18, "old save converts once");
 
         Ok(Fuse(0, 1) == FusionStart && Fuse(1, 0) == FusionStart && Fuse(0, 0) == -1 && Fuse(1, 2) == -1 && Fuse(10, 11) == MythStart - 1, "fusion pairs");
         var m = new Save();
@@ -418,16 +435,21 @@ public static class Rules
         Ok(SellAt(m, 3) == 0 && SellAt(m, -1) == 0 && m.coins == 90, "nothing there to sell");
 
         var h = new Save { coins = 150 };
-        Ok(HeroCost.Length == HeroName.Length && HeroSeries.Length == HeroName.Length && Array.TrueForAll(HeroSeries, x => x >= 0 && x < Series.Length) && !PickHero(h, 2) && h.hero == 0 && h.coins == 150, "too poor to buy");
-        Ok(PickHero(h, 1) && h.hero == 1 && h.coins == 50, "buying pays once and dresses up");
-        Ok(PickHero(h, 0) && PickHero(h, 1) && h.coins == 50 && h.heroes.Count == 1, "changing back is free");
+        Ok(HeroCost.Length == HeroName.Length && HeroSeries.Length == HeroName.Length && Array.TrueForAll(HeroSeries, x => x >= 0 && x < Series.Length) && !PickHero(h, 2) && h.hero == 1 && h.coins == 150, "too poor to buy");
+        Ok(PickHero(h, 10) && h.hero == 10 && h.coins == 50, "buying pays once and dresses up");
+        Ok(PickHero(h, 0) && PickHero(h, 10) && h.coins == 50 && h.heroes.Count == 1, "changing back is free");
+        var before = new Save { hero = 0 }; Upgrade(before); Ok(before.hero == 1 && HasHero(before, 1), "older saves start as the dinosaur too");
+        PickHero(before, 0); Upgrade(before); Ok(before.hero == 0, "a chosen character stays");
 
         var r = new Save();
         Ok(!HasMaterial(r, 0), "no material yet"); r.returns = 2; Ok(HasMaterial(r, 0) && HasMaterial(r, 1) && !HasMaterial(r, 3), "first task");
-        Ok(!Train(r, 99) && r.train == 0, "no training without coins");
-        r.coins = 3.5; Ok(!Train(r, 99) && Math.Abs(r.train - 5) < 1e-6 && r.coins < 1e-6, "half the coins, half the gauge");
-        r.coins = 100; Ok(!Train(r, 4.9) && Train(r, 99) && r.speedLv == 1 && r.train == 0 && Math.Abs(r.coins - 96.5) < 1e-6, "training earns a level for half the price");
-        r.coins = 1e12; r.speedLv = 36; Ok(!Train(r, 1e9) && r.speedLv == 36 && r.coins == 1e12, "training stops at the cap and takes no coins");
+        Ok(!PayTraining(r) && r.coins == 0, "no training without coins");
+        r.coins = 100; for (int i = 0; i < 25; i++) Ok(PayTraining(r), "paid by the second"); Ok(Math.Abs(r.coins - 93) < 1e-6 && r.train == 0 && r.speedLv == 0, "running alone fills nothing");
+        for (int i = 0; i < 4; i++) Ok(!TrainHit(r, false) && r.train == i + 1, "one hit, one step");
+        Ok(TrainHit(r, false) && r.speedLv == 1 && r.train == 0, "five steps, one level");
+        Ok(!TrainHit(r, true) && r.train == 2 && !TrainHit(r, true) && TrainHit(r, true) && r.speedLv == 2 && r.train == 0, "a great hit counts twice");
+        r.coins = 1e12; r.speedLv = 36; Ok(!PayTraining(r) && !TrainHit(r, true) && r.speedLv == 36 && r.coins == 1e12, "training stops at the cap and takes no coins");
+        var gauge = new Save { train = 7.5 }; Upgrade(gauge); Ok(gauge.train == 4, "an older gauge still fits");
         for (int b = 0; b < Regions; b++) { r.biomes = b + 1; for (int t = 0; t < 6; t++) Ok(Speed(SpeedCap(r)) > ChaseSpeed(b, t) && (t == 0 ? ChaseSpeed(b, 0) == GuardSpeed[b] : ChaseSpeed(b, t) > ChaseSpeed(b, t - 1)), "guard " + b + " is faster for better eggs, yet escapable"); }
     }
 }

@@ -151,6 +151,54 @@ public static partial class Art
     }
 
     // Thin feathers and leaves do not show rounded edges, so they get the cheapest box.
+    // ---------- the winding road: see Curve.cginc ----------
+    static Vector3 wave, wave2; // width, waves per metre, start
+    static Vector4 curveAt;
+
+    // New bends for every visit: two waves of random length, start and side.
+    public static void NewCurve()
+    {
+        float R(float a, float b) => UnityEngine.Random.Range(a, b);
+        wave = V(R(26, 32), Mathf.PI * 2 / R(210, 260), R(0, 6.28f));
+        wave2 = V(R(5, 8), Mathf.PI * 2 / R(110, 150), R(0, 6.28f));
+    }
+
+    public static float CurveX(float z)
+    {
+        float r = Mathf.SmoothStep(0, 1, z / 80);
+        return r * (wave.x * Mathf.Sin(z * wave.y + wave.z) + wave2.x * Mathf.Sin(z * wave2.y + wave2.z));
+    }
+
+    // The picture bends around this z, where everything keeps its place and direction.
+    public static void Curve(float z, bool on = true)
+    {
+        curveAt = on ? new Vector4(z, CurveX(z), CurveX(z + .5f) - CurveX(z - .5f), 1) : Vector4.zero;
+        Shader.SetGlobalVector("_Curve", on ? wave : Vector3.zero);
+        Shader.SetGlobalVector("_Curve2", on ? wave2 : Vector3.zero);
+        Shader.SetGlobalVector("_CurveAt", curveAt);
+    }
+
+    // Where a point is seen; the same as Bent in the shader.
+    public static Vector3 Bent(Vector3 p)
+    {
+        float d = Mathf.Clamp(p.z - curveAt.x, -110, 110);
+        if (curveAt.w > 0) p.x += CurveX(curveAt.x + d) - curveAt.y - curveAt.z * d;
+        return p;
+    }
+
+    // Flat ground from pos on, cut into rows two metres long so that it can bend.
+    public static GameObject Strip(Transform w, Vector3 pos, Vector3 size, Color c, float glow, float tile)
+    {
+        int rows = Mathf.CeilToInt(size.z / 2);
+        var v = new List<Vector3>(); var n = new List<Vector3>(); var t = new List<int>();
+        for (int i = 0; i <= rows; i++)
+        {
+            for (int s = -1; s <= 1; s += 2) { v.Add(V(s * size.x / 2, 0, size.z * i / rows)); n.Add(Vector3.up); }
+            if (i > 0) { int q = i * 2; t.AddRange(new[] { q - 2, q, q + 1, q - 2, q + 1, q - 1 }); }
+        }
+        return Make(w, Build(v, n, t), pos, Vector3.one, Vector3.zero, c, glow, tile);
+    }
+
     static Mesh FlatBox(Vector3 half)
     {
         var v = new List<Vector3>(); var n = new List<Vector3>(); var t = new List<int>();
@@ -251,8 +299,9 @@ public static partial class Art
     }
 
     // ---------- eggs: better rarity means a bigger, fancier egg ----------
-    static readonly int[] EggCol = { 0xFFF3DC, 0x57CC6A, 0x4FB4FF, 0xA54DFF, 0xFFB21E, 0xFF3F86 };
-    static readonly int[] EggSpot = { 0x8FD16A, 0xE2FFC8, 0xC8F0FF, 0xFF7BEA, 0xFFF6B0, 0xFFE27A };
+    static readonly int[] EggCol = { 0xFFF3DC, 0x57CC6A, 0x4FB4FF, 0xFF3030, 0x9A3DFF, 0xFFD21E };
+    static readonly int[] EggSpot = { 0x8FD16A, 0xE2FFC8, 0xC8F0FF, 0xFFC9A8, 0xF3BFFF, 0xFFFBD6 };
+    public static readonly int[] EggLight = { 0xF4F1E6, 0x7FE08A, 0x7CC6FF, 0xFF5A4D, 0xB46BFF, 0xFFE93B }; // light and name of an egg
     public static readonly int[] TierCol = { 0xF4F1E6, 0x7FE08A, 0x7CC6FF, 0xD39BFF, 0xFFD23B, 0xFF86B4 }; // names and light of each grade
     public static float EggSize(int id) => 1.1f + Rules.Tier(id) * .28f;
 
@@ -262,7 +311,7 @@ public static partial class Art
         var root = Joint(parent, pos);
         if (!egg) egg = Sphere(.2f);
         Vector3 size = V(1.15f, 1.5f, 1.15f);
-        Make(root, egg, V(0, .75f, 0), size, Vector3.zero, C(EggCol[rare]), rare >= 2 ? .45f : 0, 0);
+        Make(root, egg, V(0, .75f, 0), size, Vector3.zero, C(EggCol[rare]), rare >= 3 ? .65f : rare == 2 ? .45f : 0, 0);
         Color spot = rare == 0 ? Moss[biome] : C(EggSpot[rare]);
         for (int i = 0; i < 14; i++)
         {
@@ -273,11 +322,83 @@ public static partial class Art
             if (rare >= 4 && i % 2 == 0) Box(root, p, V(.18f, .18f, .5f), spot, face + V(0, 0, 45), .8f);
             else Ball(root, p, V(s, s, .06f), spot, face, rare > 1 ? 1 : 0);
         }
-        if (rare == 5) for (int i = 0; i < 10; i++) Box(root, V(Mathf.Cos(i * .628f) * .95f, .8f + Mathf.Sin(i * .628f) * .22f, Mathf.Sin(i * .628f) * .95f), V(.15f, .15f, .15f), C(GlowCol[biome]), V(45, i * 36, 45), 1);
+        if (rare == 5) for (int i = 0; i < 10; i++) Box(root, V(Mathf.Cos(i * .628f) * .95f, .8f + Mathf.Sin(i * .628f) * .22f, Mathf.Sin(i * .628f) * .95f), V(.15f, .15f, .15f), C(EggLight[5]), V(45, i * 36, 45), 1);
         if (rare >= 4) for (int i = 0; i < 7; i++) Box(root, V(Mathf.Cos(i * .9f) * .5f, .25f, Mathf.Sin(i * .9f) * .5f), V(.35f, .4f, .2f), Stone[biome], V(0, -i * 51 + 90, 20));
         JoinRig(root, "egg" + id);
+        if (rare >= 3) EggGlow(root, rare);
         root.localScale = Vector3.one * EggSize(id);
         return root.gameObject;
+    }
+
+    // One step of a zigzag crack that starts in front, where the camera is, and runs around both sides; the last step is the whole back.
+    public const int CrackSteps = 6;
+    public static void Crack(Transform egg, int step)
+    {
+        Vector3 P(int i) { float a = (i / 18f - .25f) * Mathf.PI * 2, y = i % 2 == 0 ? .2f : -.1f, k = Mathf.Sqrt(1 - y * y) * (1 - .2f * y) * .59f; return V(Mathf.Cos(a) * k, .75f + y * .75f, Mathf.Sin(a) * k); }
+        for (int i = -9; i < 9; i++)
+        {
+            int far = i < 0 ? -i - 1 : i;
+            if (Mathf.Min(far, CrackSteps - 1) != step) continue;
+            Vector3 a = P(i), b = P(i + 1);
+            Box(egg, (a + b) / 2, V(.07f, .07f, (b - a).magnitude + .04f), C(0x4A3426), Quaternion.LookRotation(b - a).eulerAngles);
+        }
+    }
+
+    // The upper or lower half of an empty shell, coloured like the egg outside and pale inside.
+    static readonly Mesh[] halves = new Mesh[2];
+    public static Transform Shell(int id, bool top, Vector3 at)
+    {
+        if (!egg) egg = Sphere(.2f);
+        if (!halves[0])
+            for (int h = 0; h < 2; h++)
+            {
+                Vector3[] v = egg.vertices, n = egg.normals; int[] t = egg.triangles;
+                var keep = new List<int>();
+                for (int i = 0; i < t.Length; i += 3) if ((v[t[i]].y + v[t[i + 1]].y + v[t[i + 2]].y > 0) == (h == 1)) { keep.Add(t[i]); keep.Add(t[i + 1]); keep.Add(t[i + 2]); }
+                int m = v.Length, k = keep.Count;
+                var vs = new List<Vector3>(v); var ns = new List<Vector3>(n);
+                for (int i = 0; i < m; i++) { vs.Add(v[i] * .97f); ns.Add(-n[i]); }
+                for (int i = 0; i < k; i += 3) { keep.Add(keep[i] + m); keep.Add(keep[i + 2] + m); keep.Add(keep[i + 1] + m); }
+                var white = new Color[m * 2]; for (int i = 0; i < white.Length; i++) white[i] = Color.white;
+                halves[h] = new Mesh { vertices = vs.ToArray(), normals = ns.ToArray(), colors = white, triangles = keep.ToArray() };
+            }
+        int rare = Rules.Tier(id);
+        var root = Joint(null, at);
+        Make(root, halves[top ? 1 : 0], V(0, .75f, 0), V(1.15f, 1.5f, 1.15f), Vector3.zero, C(EggCol[rare]), rare >= 3 ? .4f : 0, 0);
+        root.localScale = Vector3.one * EggSize(id);
+        return root;
+    }
+    public static Color EggColor(int id) => C(EggCol[Rules.Tier(id)]);
+
+    // Soft light behind the egg in the colour of its grade; larger and with more rays for every grade.
+    static readonly Material[] glows = new Material[6];
+    static Mesh square;
+    static void EggGlow(Transform egg, int rare)
+    {
+        if (!square) square = new Mesh { vertices = new[] { V(-.5f, -.5f, 0), V(-.5f, .5f, 0), V(.5f, .5f, 0), V(.5f, -.5f, 0) }, triangles = new[] { 0, 1, 2, 0, 2, 3 }, bounds = new Bounds(Vector3.zero, Vector3.one * 1.5f) };
+        if (!glows[rare]) { glows[rare] = new Material(Resources.Load<Shader>("Glow")) { color = C(EggLight[rare]) }; glows[rare].SetFloat("_Rays", 4 + rare * 2); }
+        var g = Make(egg, square, V(0, .8f, 0), Vector3.one * (2.6f + rare * .3f), Vector3.zero, Color.white, 0, 0);
+        var r = g.GetComponent<MeshRenderer>();
+        r.sharedMaterial = glows[rare];
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
+    // Rain or snow for the whole width: a block of pieces, Fall wide and FallTop high, that Game stacks and lowers. kind: 0 gold, 1 rainbow, 5 snow
+    public const float FallLong = 60, FallTop = 14;
+    public static Transform Falling(int kind, float halfW)
+    {
+        var t = Joint(null, Vector3.zero);
+        var rnd = new System.Random(kind + 1);
+        float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+        for (int i = 0; i < 240; i++)
+        {
+            Color c = kind == 5 ? Color.white : kind == 0 ? C(i % 3 == 0 ? 0xFFF0A0 : 0xFFD23B) : Color.HSVToRGB(i % 7 / 7f, .6f, 1);
+            Vector3 size = kind == 5 ? Vector3.one * (i % 3 == 0 ? .3f : .2f) : V(.12f, .6f, .12f);
+            Box(t, V(R(-halfW, halfW), R(0, FallTop), R(0, FallLong)), size, c, kind == 5 ? V(R(0, 90), R(0, 90), 0) : default, kind == 5 ? .8f : .6f);
+        }
+        JoinAll(t, "fall" + kind);
+        foreach (var r in t.GetComponentsInChildren<MeshRenderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        return t;
     }
 
     // ---------- giant guardians: rooster captain, mushroom bear, swamp crocodile, yeti, lava dragon ----------
@@ -640,7 +761,8 @@ public static partial class Art
     {
         var rnd = new System.Random(b * 31 + 7 + (int)z);
         float R(float a, float c) => a + (float)rnd.NextDouble() * (c - a);
-        Box(w, V(0, -1, z + len / 2), V(halfW * 2 + 60, 2, len), Ground[b], default, 0, 1);
+        Strip(w, V(0, 0, z), V(halfW * 2 + 60, 1, len), Ground[b], 0, 1);
+        Strip(w, V(0, .03f, z), V(13, 1, len), Color.Lerp(Ground[b], C(b == 3 || b > 9 ? 0x9DB4CC : 0xF2D79A), .6f), 0, 1); // the road shows the bends
         for (int s = -1; s <= 1; s += 2)
         {
             for (int i = 0; i * 7.4f < len - 5; i++) Ruin(w, b, V(s * (halfW + 8.5f + i % 2 * 1.5f), 0, z + 4 + i * 7.4f), s, 2 + (i * 5 + b + (s + 1)) % 4, rnd);

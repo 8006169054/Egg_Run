@@ -75,6 +75,7 @@ public partial class Game : MonoBehaviour
     // ---------- setup ----------
     void Awake()
     {
+        Art.NewCurve();
         Application.targetFrameRate = 60;
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
         save = JsonUtility.FromJson<Save>(PlayerPrefs.GetString("save", "")) ?? new Save();
@@ -610,9 +611,11 @@ public partial class Game : MonoBehaviour
     // An egg opens by itself or by tapping: the only place where a lucky hatch can happen. Returns the pet's place in the list.
     int OpenEgg(int egg)
     {
-        Vector3 at = NestPos(save.eggs[egg].nest);
+        Vector3 at = panel == "crack" ? Stage : NestPos(save.eggs[egg].nest);
+        var shell = save.eggs[egg];
         int i = Rules.Hatch(save, egg);
         if (i < 0) return i;
+        Shatter(shell, at); // before luck changes its kind
         var p = save.friends[i];
         bool lucky = Rules.Lucky(p, UnityEngine.Random.value);
         Born(i, at);
@@ -658,7 +661,7 @@ public partial class Game : MonoBehaviour
             return;
         }
         sound.PlayOneShot(sPick);
-        Say(save.metFirst ? $"성공! {Rules.TimeText(Rules.HatchSeconds(save.eggs[i].kind))} 뒤에 태어나요" : "성공! 알을 품는 중...");
+        Say(save.metFirst ? $"성공! {Rules.TimeText(Rules.HatchSeconds(save.eggs[i].kind))} 뒤에 깨울 수 있어요" : "성공! 알을 품는 중...");
     }
 
     void Grow()
@@ -858,6 +861,13 @@ public partial class Game : MonoBehaviour
         }
     }
 
+    // Runs after every camera move. Things that only seem to be in the picture must be drawn too, so look for them more widely.
+    void LateUpdate()
+    {
+        Art.Curve(panel == "crack" || panel == "meet" || panel == "deco" ? 0 : focus3.z, heist == 0);
+        cam.cullingMatrix = Matrix4x4.Perspective(cam.fieldOfView, cam.aspect * 1.7f, cam.nearClipPlane, cam.farClipPlane) * cam.worldToCameraMatrix;
+    }
+
     void MoveCamera(float k)
     {
         Vector3 p = player.position; p.y = 0;
@@ -921,7 +931,7 @@ public partial class Game : MonoBehaviour
         }
         var g = new Vector2(p.x, Screen.height - p.y) / GuiScale;
         foreach (var b in buttons) if (b.r.Contains(g)) { b.a(); return; }
-        if (panel == "crack") { panelTime = 9; return; }
+        if (panel == "crack") return;
         if (panel == "deco") { PickDeco(p); finger = id; return; }
         if (panel != "") return;
         if (Training) TapTraining();

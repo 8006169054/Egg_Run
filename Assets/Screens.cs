@@ -52,6 +52,7 @@ public partial class Game
         lens.transform.LookAt(new Vector3(0, -498.85f, 0));
         var rt = RenderTexture.GetTemporary(160, 160, 24, RenderTextureFormat.ARGB32);
         Shader.SetGlobalFloat("_Dim", 0);
+        Art.Curve(0, false); // LateUpdate bends the world again
         lens.targetTexture = rt;
         lens.Render();
         RenderTexture.active = rt;
@@ -79,13 +80,11 @@ public partial class Game
         panelTime += dt;
         if (panel == "crack")
         {
-            var at = NestPos(save.eggs[focus].nest);
-            eggGos[save.eggs[focus].id].transform.rotation = Quaternion.Euler(0, 0, Mathf.Sin(Time.time * 26) * 14);
-            Aim(at + new Vector3(0, 3, -7), at + Vector3.up);
-            if (panelTime > 3) { save.metFirst = true; focus = OpenEgg(focus); cardUntil = 0; panel = "meet"; panelTime = 0; Persist(); }
+            UpdateCrack();
         }
         else if (panel == "meet" && focus < save.friends.Count && herd.TryGetValue(save.friends[focus].id, out var s) && !fromBook)
         {
+            if (born) { UpdateBorn(s); return true; }
             Vector3 center = s.pos + PetHover;
             s.t.SetPositionAndRotation(center, Quaternion.Euler(0, 180, 0));
             float zoom = s.t.localScale.x / 1.25f;
@@ -108,8 +107,8 @@ public partial class Game
 
     void Aim(Vector3 from, Vector3 at) { cam.transform.position = from; cam.transform.LookAt(at); }
 
-    void Open(string p) { panel = p; panelTime = 0; confirm = -2; }
-    void Close() { panel = ""; fromBook = false; keyboard = null; MoveCamera(1); }
+    void Open(string p) { panel = p; panelTime = born && p == "meet" ? OutTime : 0; confirm = -2; } // back from naming: the pet is already out
+    void Close() { if (born) Settle(); panel = ""; fromBook = false; keyboard = null; MoveCamera(1); }
 
     void Back()
     {
@@ -422,10 +421,12 @@ public partial class Game
             if (AtBase && caught < 0 && carried < 0)
             {
                 string s = null; System.Action act = null;
+                Pet near = NearEgg();
                 if (save.metFirst && Dist(player.position, Board) < 4) { s = "거대 알 작전 보기"; act = () => Open("board"); }
                 else if (Dist(player.position, Shop) < 4) { s = "캐릭터 상점 열기"; act = () => Open("shop"); }
                 else if (Dist(player.position, Lab) < 4) { s = "합성 연구소 열기"; act = () => { matA = matB = -1; if (Rules.Stage(save) >= 3) Open("lab"); else OpenMerge(); }; }
-                else if (NearEgg() is Pet near) { s = $"{(confirm == 1000 + near.id ? "정말 열까요?" : "지금 부화")} {Num(Rules.RushCost(near))} 코인"; act = () => RushEgg(near); }
+                else if (near != null && Ripe(near)) { s = "알 깨우기"; act = () => WakeEgg(near); }
+                else if (near != null) { s = $"{(confirm == 1000 + near.id ? "정말 열까요?" : "지금 부화")} {Num(Rules.RushCost(near))} 코인"; act = () => RushEgg(near); }
                 else for (int i = 0; i < save.friends.Count; i++)
                     if (save.friends[i].id != save.companion && herd.TryGetValue(save.friends[i].id, out var w) && Dist(player.position, w.pos) < 2.4f) { int n = i; s = Rules.Title(save.friends[i]) + " 만나기"; act = () => { focus = n; Open("meet"); }; }
                 if (s != null) Button(new Rect(W / 2 - 125, 530, 250, 48), s, true, act, 0x2FB67C, 21);
@@ -450,7 +451,7 @@ public partial class Game
             }
             if (NearNest() is Nest egg)
             {
-                Label3D(egg.pos + Vector3.up * (1.6f + Art.EggSize(egg.egg) * 1.4f), Rules.Grade(egg.egg) + " 알", C(RareCol[Rules.Tier(egg.egg)]), 24);
+                Label3D(egg.pos + Vector3.up * (1.6f + Art.EggSize(egg.egg) * 1.4f), Rules.Grade(egg.egg) + " 알", C(Art.EggLight[Rules.Tier(egg.egg)]), 24);
                 Round(new Rect(right - 104, 484, 100, 100), "egg", "훔치기", true, Steal); // away from the put-down button, so a double tap does no harm
             }
             if (CanLay) Round(new Rect(right - 196, 522, 78, 78), "egg", "내려놓기", true, LayEgg);
@@ -470,19 +471,21 @@ public partial class Game
         float x = W / 2;
         if (panel == "crack")
         {
-            Text(new Rect(x - 300, 90, 600, 90), "톡! 깨워 볼까?", 52, C(0xFFE45C));
+            var e = save.eggs[focus];
+            Text(new Rect(x - 300, 44, 600, 80), panelTime < RiseTime ? Rules.Grade(e.kind) + " 알" : panelTime < BurstTime - .9f ? "두근두근..." : "나온다!", 46, C(Art.EggLight[Rules.Tier(e.kind)]));
             return;
         }
         if (panel == "meet")
         {
             if (focus >= save.friends.Count) { Close(); return; }
+            if (born && panelTime < OutTime) return; // first the pet, then its card
             var p = save.friends[focus];
             Card(new Rect(x - 300, 400, 600, 236), C(0x35518F));
             Text(new Rect(x - 300, 408, 600, 46), Rules.Title(p), 36, C(RareCol[Rules.Tier(p.kind)]));
             Text(new Rect(x - 300, 452, 600, 36), $"{Rules.Title(p.kind, p.look)} · 함께 걸으면 분당 +{Num(Rules.Income(p))} 코인", 23, Color.white);
             bool with = save.companion == p.id;
             Button(new Rect(x - 275, 500, 265, 60), "이름 짓기", true, () => { typed = p.name; Open("name"); }, 0x3E8BF0);
-            Button(new Rect(x + 10, 500, 265, 60), with ? "함께 걷는 중" : "함께 걷기", !with, () => { save.companion = p.id; RefreshBuddy(); Persist(); }, 0xFF8A3D);
+            Button(new Rect(x + 10, 500, 265, 60), with ? "함께 걷는 중" : "함께 걷기", !with, () => { save.companion = p.id; RefreshBuddy(); Persist(); Close(); Say($"{Rules.Title(p)}, 함께 걸어요!"); }, 0xFF8A3D);
             Button(new Rect(x - 160, 568, 320, 58), "탐험 계속", true, Close);
             return;
         }
@@ -574,7 +577,7 @@ public partial class Game
                 Box(r, C(0x4A6BB8), 18);
                 Text(new Rect(r.x, r.y + 4, 450, 36), s == 0 ? "새로 온 알" : "둥지의 알", 22, C(0x9CF09C));
                 Icon("egg", new Vector2(r.center.x, r.y + 141), 140);
-                Text(new Rect(r.x, r.y + 246, 450, 36), Rules.Grade(p.kind) + " 알", 26, C(RareCol[Rules.Tier(p.kind)]));
+                Text(new Rect(r.x, r.y + 246, 450, 36), Rules.Grade(p.kind) + " 알", 26, C(Art.EggLight[Rules.Tier(p.kind)]));
                 Text(new Rect(r.x, r.y + 280, 450, 34), HatchText(p), 21, Color.white);
                 Button(new Rect(r.x + 40, r.y + 322, 370, 66), confirm == index ? $"정말 보낼까요? +{Num(Rules.SellPrice(p))}" : $"보내기 +{Num(Rules.SellPrice(p))} 코인", true, () => SellNow(index), confirm == index ? 0xE8483F : 0xFF8A3D, 22);
                 if (s == 0) continue;
@@ -940,7 +943,7 @@ public partial class Game
         }
     }
 
-    static string HatchText(Pet p) => Rules.HatchLeft(p) > 0 ? Rules.TimeText(Rules.HatchLeft(p)) + " 남음" : "곧 태어나요!";
+    static string HatchText(Pet p) => Rules.HatchLeft(p) > 0 ? Rules.TimeText(Rules.HatchLeft(p)) + " 남음" : "톡! 눌러서 깨우기";
 
     // Time left above an egg, with a bar in the colour of its grade.
     void HatchTag(Pet egg)
@@ -949,15 +952,24 @@ public partial class Game
         if (p.z < 0 || p.z > 60) return;
         var r = new Rect(p.x / GuiScale - 75, (Screen.height - p.y) / GuiScale - 26, 150, 44);
         float done = Mathf.Clamp01(1 - (float)Rules.HatchLeft(egg) / Rules.HatchSeconds(egg.kind));
+        if (Ripe(egg) && caught < 0)
+        {
+            float grow = Mathf.Sin(Time.time * 6) * 3; bool room = save.friends.Count < Rules.Slots(save);
+            r = new Rect(r.x - 10 - grow, r.y - 4 - grow, r.width + 20 + grow * 2, r.height + grow * 2);
+            Box(r, C(room ? 0xFF8A3D : 0x8A93A8), 20);
+            Plain(r, room ? HatchText(egg) : "울타리가 꽉 찼어요", 19, Color.white);
+            if (carried < 0) buttons.Add((new Rect(r.x, r.y, r.width, 170), () => WakeEgg(egg))); // the label and the egg under it
+            return;
+        }
         Pill(r);
         Plain(new Rect(r.x, r.y + 2, r.width, 26), Rules.HatchLeft(egg) <= 0 && save.friends.Count >= Rules.Slots(save) ? "울타리가 꽉 찼어요" : HatchText(egg), 16, Color.white);
         Box(new Rect(r.x + 16, r.y + 30, 118, 7), new Color(0, 0, 0, .5f), 3);
-        if (done > .06f) Box(new Rect(r.x + 16, r.y + 30, 118 * done, 7), C(RareCol[Rules.Tier(egg.kind)]), 3);
+        if (done > .06f) Box(new Rect(r.x + 16, r.y + 30, 118 * done, 7), C(Art.EggLight[Rules.Tier(egg.kind)]), 3);
     }
 
     void Label3D(Vector3 world, string s, Color c, int size = 22)
     {
-        Vector3 p = cam.WorldToScreenPoint(world);
+        Vector3 p = cam.WorldToScreenPoint(Art.Bent(world));
         if (p.z < 0 || p.z > 60) return;
         Text(new Rect(p.x / GuiScale - 150, (Screen.height - p.y) / GuiScale - 30, 300, 60), s, size, c);
     }

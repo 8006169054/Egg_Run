@@ -39,18 +39,97 @@ public partial class Game
             foreach (int id in new List<int>(herd.Keys)) if (!save.friends.Exists(f => f.id == id)) { Destroy(herd[id].t.gameObject); herd.Remove(id); }
     }
 
+    // Hatching happens only when the player taps a ready egg: it rises to the middle of the picture,
+    // cracks slowly, bursts, and the pet comes out. Stage is the place in the air where that is shown.
+    static readonly Vector3 Stage = new Vector3(0, 9, -14);
+    const float RiseTime = .9f, BurstTime = 4.2f, OutTime = 1.5f;
+    readonly Dictionary<int, int> cracks = new Dictionary<int, int>();
+    bool born; // the open window shows a pet that has just come out
+    Vector3 riseFrom, eyeFrom; Quaternion lookFrom;
+
+    bool Ripe(Pet e) => Rules.HatchLeft(e) <= 0;
+
+    void WakeEgg(Pet e)
+    {
+        int i = save.eggs.IndexOf(e);
+        if (i < 0 || !Ripe(e) || panel != "" || caught >= 0 || heist > 0) return;
+        if (save.friends.Count >= Rules.Slots(save)) { Say("울타리가 꽉 찼어요. 펫을 보내거나 합성해 주세요!"); return; }
+        SyncYard();
+        riseFrom = NestPos(e.nest); eyeFrom = cam.transform.position; lookFrom = cam.transform.rotation;
+        focus = i; toastUntil = 0; cardUntil = 0;
+        Open("crack");
+    }
+
+    // How far the camera stands so that something this tall fills a bit more than half the picture.
+    static Vector3 StageEye(float tall) => new Vector3(0, tall * .12f, -tall * 1.7f);
+
+    void UpdateCrack()
+    {
+        var e = save.eggs[focus]; var t = eggGos[e.id].transform;
+        float tall = Art.EggSize(e.kind) * 1.5f, up = Mathf.SmoothStep(0, 1, panelTime / RiseTime);
+        float shake = Mathf.Clamp01((panelTime - RiseTime) / (BurstTime - RiseTime));
+        // it shakes in fits, a little harder each time, and stands still in between
+        float fit = Mathf.Max(0, Mathf.Sin((panelTime - RiseTime) * Mathf.PI * 2 / 1.1f)) * (panelTime > RiseTime ? 1 : 0);
+        if (shake > .85f) fit = 1;
+        t.position = Vector3.Lerp(riseFrom, Stage, up) + Vector3.right * (Mathf.Sin(Time.time * 55) * .05f * fit * shake * tall);
+        t.rotation = Quaternion.Euler(0, 0, Mathf.Sin(Time.time * 34) * (3 + 11 * shake) * fit);
+        Vector3 mid = Stage + Vector3.up * tall / 2, eye = mid + StageEye(tall) * (1 - .12f * shake);
+        cam.transform.position = Vector3.Lerp(eyeFrom, eye, up);
+        cam.transform.rotation = Quaternion.Slerp(lookFrom, Quaternion.LookRotation(mid - eye), up);
+        if (panelTime > RiseTime) CrackTo(e, 1 + (int)(shake * Art.CrackSteps));
+        if (panelTime < BurstTime) return;
+        save.metFirst = true;
+        focus = OpenEgg(focus);
+        cardUntil = 0;
+        Open("meet");
+        born = true;
+        Persist();
+    }
+
+    // The pet grows out of the shell while the camera moves up to it.
+    void UpdateBorn(Walker w)
+    {
+        float full = 1.25f * WorldPetScale, k = Mathf.Clamp01(panelTime / OutTime), grow = 1 - Mathf.Pow(1 - k, 3);
+        float hop = Mathf.Sin(k * Mathf.PI) * .2f;
+        Vector3 mid = Stage + Vector3.up * .5f;
+        w.t.gameObject.SetActive(true);
+        w.t.localScale = Vector3.one * full * Mathf.Lerp(.15f, 1, grow);
+        w.t.SetPositionAndRotation(mid + Vector3.up * hop, Quaternion.Euler(0, 180 + (1 - grow) * 720, 0));
+        Vector3 near = new Vector3(0, 2.2f, -7.5f) * WorldPetScale, far = StageEye(2.6f);
+        cam.transform.position = mid + Vector3.Lerp(far, near, Mathf.SmoothStep(0, 1, k));
+        cam.transform.LookAt(mid + Vector3.up * .1f * WorldPetScale);
+    }
+
+    void Settle()
+    {
+        born = false;
+        if (focus < save.friends.Count) Place(focus, PenMid);
+        vel = Vector3.zero;
+    }
+
+    void CrackTo(Pet e, int count)
+    {
+        cracks.TryGetValue(e.id, out int n);
+        for (; n < Mathf.Min(count, Art.CrackSteps); n++) { Art.Crack(eggGos[e.id].transform, n); sound.PlayOneShot(sPick, .5f); }
+        cracks[e.id] = n;
+    }
+
+    // The top flies off, the bottom drops away, splinters all around.
+    void Shatter(Pet e, Vector3 at)
+    {
+        if (eggGos.TryGetValue(e.id, out var go)) { Destroy(go); eggGos.Remove(e.id); }
+        cracks.Remove(e.id);
+        float side = Random.value < .5f ? -1 : 1;
+        Art.Shell(e.kind, true, at).gameObject.AddComponent<ShellPiece>().Throw(new Vector3(side * 3, 8, 3), new Vector3(200, 60, side * -260), 1.6f);
+        Art.Shell(e.kind, false, at).gameObject.AddComponent<ShellPiece>().Throw(new Vector3(side * -1.5f, 1, 2), new Vector3(60, 0, side * 90), 1.6f);
+        for (int i = 0; i < 3; i++) Burst(at + Vector3.up * (.5f + i * .6f), i == 1 ? Color.white : Art.EggColor(e.kind), 12, 7);
+    }
+
     void UpdateYard(float dt)
     {
         SyncYard();
-        for (int i = save.eggs.Count - 1; i >= 0; i--)
-        {
-            var e = save.eggs[i]; long left = Rules.HatchLeft(e);
-            eggGos[e.id].transform.rotation = Quaternion.Euler(0, 0, Mathf.Sin(Time.time * 18) * (left < 60 ? 9 : 2)); // wild in its last minute
-            if (left > 0 || save.friends.Count >= Rules.Slots(save)) continue;
-            if (save.metFirst) OpenEgg(i);
-            else if (Chaser() == null && caught < 0 && heist == 0) { panel = "crack"; focus = i; panelTime = 0; return; }
-        }
-        SyncYard();
+        foreach (var e in save.eggs) // a ready egg waits for the player and wiggles
+            eggGos[e.id].transform.rotation = Quaternion.Euler(0, 0, Mathf.Sin(Time.time * 18) * (Ripe(e) ? 8 : 2));
         if (Rules.Lead(save)) { RefreshBuddy(); Persist(); } // the first pet, or after the last one was sold
         if (player.position.z > 45) return; // nobody is looking
         foreach (var p in save.friends)
@@ -100,7 +179,7 @@ public partial class Game
     Pet NearEgg()
     {
         Pet best = null; float d = 2.3f;
-        foreach (var e in save.eggs) { float m = Dist(player.position, NestPos(e.nest)); if (m < d && Rules.HatchLeft(e) > 0) { d = m; best = e; } }
+        foreach (var e in save.eggs) { float m = Dist(player.position, NestPos(e.nest)); if (m < d) { d = m; best = e; } }
         return best;
     }
 
@@ -111,7 +190,7 @@ public partial class Game
         if (save.coins < cost) { sound.PlayOneShot(sCaught); Say($"{Num(System.Math.Ceiling(cost - save.coins))} 코인만 더 모으면 돼요!"); return; }
         if (confirm != 1000 + egg.id) { confirm = 1000 + egg.id; return; } // first tap asks, second tap pays
         confirm = -2;
-        if (Rules.Rush(save, egg)) sound.PlayOneShot(sBuy); // UpdateYard opens it
+        if (Rules.Rush(save, egg)) { sound.PlayOneShot(sBuy); WakeEgg(egg); }
     }
 
     void BuyNest()
@@ -126,6 +205,23 @@ public partial class Game
         sound.PlayOneShot(sBuy);
         Say($"알 둥지가 {Rules.Nests(save)}개가 됐어요!");
         Persist();
+    }
+}
+
+// A piece of a broken egg: flies, falls, lies still and shrinks away. It goes on while a window is open.
+public class ShellPiece : MonoBehaviour
+{
+    Vector3 v, turn; float life; float floor;
+    public void Throw(Vector3 speed, Vector3 spin, float seconds) { v = speed; turn = spin; life = seconds; floor = 0; }
+    void Update()
+    {
+        float dt = Mathf.Min(Time.deltaTime, .05f);
+        if ((life -= dt) <= 0) { Destroy(gameObject); return; }
+        if (v != Vector3.zero) v += Vector3.down * 22 * dt;
+        transform.position += v * dt;
+        if (transform.position.y < floor) { transform.position = new Vector3(transform.position.x, floor, transform.position.z); v = Vector3.zero; turn = Vector3.zero; }
+        transform.Rotate(turn * dt);
+        if (life < .35f) transform.localScale *= 1 - 5 * dt;
     }
 }
 

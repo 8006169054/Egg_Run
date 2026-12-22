@@ -11,6 +11,7 @@ public static class Builder
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
         PlayerSettings.allowedAutorotateToLandscapeLeft = PlayerSettings.allowedAutorotateToLandscapeRight = true;
         PlayerSettings.allowedAutorotateToPortrait = PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+        PlayerSettings.Android.autoRotationBehavior = AndroidAutoRotationBehavior.Sensor; // also when the phone's own rotation is locked
         AssetDatabase.SaveAssets();
     }
 

@@ -172,7 +172,7 @@ public partial class Game
     // Returns the push of the ground (rafts, currents, whirlpool) and changes speed and grip.
     Vector3 Ground(Vector3 at, float dt, ref float slow, ref float slip)
     {
-        if (Frozen && Mathf.Abs(at.x) < 9 && at.z > 0) slip = 2;
+        if (Frozen && at.z > 0) slip = 2;
         bool band = InBand(at, out int b);
         if (heist > 0 || at.z <= 0) return Vector3.zero;
         float z = at.z - b * ZoneLen - Shift;
@@ -319,7 +319,7 @@ public partial class Game
     // ---------- weather ----------
     const float EventEvery = 300, EventLength = 60;
     static readonly string[] EventName = { "황금비", "무지개 축제", "보름달", "운석 충돌", "화산 폭발", "빙하기", "수호자 낮잠", "병아리 대탈출" };
-    static readonly string[] EventHelp = { "별이 뜬 둥지에 황금 알이 있어요!", "별이 뜬 둥지에 무지개 알이 있어요!", "빛나는 발자국을 따라가요", "운석 자국에 우주 알이 있어요!", "빨간 원을 피해 달려요!", "가운데는 꽁꽁! 양옆 길은 안전해요", "수호자가 깊이 잠들었어요!", "달아나는 병아리 세 마리를 잡아요!" };
+    static readonly string[] EventHelp = { "별이 뜬 둥지에 황금 알이 있어요!", "별이 뜬 둥지에 무지개 알이 있어요!", "빛나는 발자국을 따라가요", "운석 자국에 우주 알이 있어요!", "빨간 원을 피해 달려요!", "온 땅이 꽁꽁! 미끄러지니 조심해요", "수호자가 깊이 잠들었어요!", "달아나는 병아리 세 마리를 잡아요!" };
     static readonly int[] EventTint = { 0xFFE08A, 0xFFC7EC, 0x2B3470, 0x5A3F7A, 0xD98060, 0xCDEBFF, 0xB9A8E8, 0xFFEFA0 };
 
     readonly List<Transform> props = new List<Transform>(); // event decorations
@@ -346,12 +346,7 @@ public partial class Game
         if (heist > 0) return;
         float was = evLeft;
         evLeft -= dt;
-        if (ev < 2 && Random.value < .5f)
-        {
-            Color c = ev == 0 ? C(0xFFD23B) : Color.HSVToRGB(Random.Range(0, 7) / 7f, .6f, 1);
-            Bit(player.position + new Vector3(Random.Range(-14f, 14f), 12, Random.Range(-4f, 24f)), c, Vector3.down * 9, 1.4f, .35f, false);
-        }
-        if (ev == 5 && Random.value < .5f) Bit(player.position + new Vector3(Random.Range(-14f, 14f), 10, Random.Range(-4f, 24f)), Color.white, Vector3.down * 6, 1.6f, .3f, true);
+        LowerSky();
         if (ev == 6 && was > 5 && evLeft <= 5) Say("곧 깨어나요! 화살표를 따라 기지로 돌아가요");
         if (giftStar)
         {
@@ -402,9 +397,19 @@ public partial class Game
             nests.Add(gift);
             if (e >= 2) for (int i = 0; i < 16; i++) props.Add(Put(Art.Prints(false), null, new Vector3(Mathf.Lerp(0, gift.pos.x, i / 15f) + (i % 2 - .5f), .1f, Mathf.Lerp(z + 3, gift.pos.z - 3, i / 15f)), Vector3.one * .7f));
         }
-        if (e == 5) { var ice = Put(Art.Slab(C(0xBFEFFF), .4f), null, new Vector3(0, .02f, z + ZoneLen / 2), new Vector3(18, .1f, ZoneLen)); props.Add(ice); }
+        if (e == 5) { props.Add(Art.Strip(null, new Vector3(0, .07f, 0), new Vector3(HalfW * 2 + 30, 1, save.biomes * ZoneLen), C(0xBFEFFF), .4f, 0).transform); }
+        if (e < 2 || e == 5) { for (int i = 0; i < 6; i++) falls.Add(Art.Falling(e, HalfW + 4)); LowerSky(); }
         if (e == 6) foreach (var g in guards) if (g != null) g.chasing = false;
         if (e == 7) for (int i = 0; i < 3; i++) { var c = Art.Pet(0, 0, .8f); c.position = new Vector3((i - 1) * 8, 0, z + 16 + i * 3); chicks.Add(c); }
+    }
+
+    // The blocks stand in rows of the world around the player, two high, and sink; the lower one starts again on top.
+    readonly List<Transform> falls = new List<Transform>();
+    void LowerSky()
+    {
+        float down = Time.time * (ev == 5 ? 4 : 11) % Art.FallTop, row = Mathf.Floor(player.position.z / Art.FallLong);
+        for (int i = 0; i < falls.Count; i++)
+            falls[i].position = new Vector3(ev == 5 ? Mathf.Sin(Time.time * .8f) * .8f : 0, i / 3 * Art.FallTop - down, (row - 1 + i % 3) * Art.FallLong);
     }
 
     void ClearGift()
@@ -420,7 +425,8 @@ public partial class Game
         if (gift != null) ClearGift();
         foreach (var p in props) if (p) Destroy(p.gameObject);
         foreach (var c in chicks) Destroy(c.gameObject);
-        props.Clear(); chicks.Clear();
+        foreach (var f in falls) Destroy(f.gameObject);
+        props.Clear(); chicks.Clear(); falls.Clear();
         ev = -1;
         if (caught < 0) Say("날씨가 다시 맑아졌어요");
     }

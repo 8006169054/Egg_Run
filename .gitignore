@@ -1,5 +1,8 @@
-.godot/
-*.apk
-*.aab
-*.keystore
-*.jks
+/Library/
+/Temp/
+/Obj/
+/Logs/
+/UserSettings/
+/Builds/
+*.csproj
+*.sln

@@ -36,8 +36,8 @@ public static class Builder
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         Turning();
         PlayerSettings.stripEngineCode = false; // everything is created from code, so nothing in the scene marks modules as used
-        PlayerSettings.bundleVersion = "1.2.0";
-        PlayerSettings.Android.bundleVersionCode = 3; // raise both for every release
+        PlayerSettings.bundleVersion = "1.3.0";
+        PlayerSettings.Android.bundleVersionCode = 4; // raise both for every release
         EditorUserBuildSettings.buildAppBundle = false;
 
         System.IO.Directory.CreateDirectory("Builds");

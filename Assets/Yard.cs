@@ -39,13 +39,16 @@ public partial class Game
             foreach (int id in new List<int>(herd.Keys)) if (!save.friends.Exists(f => f.id == id)) { Destroy(herd[id].t.gameObject); herd.Remove(id); }
     }
 
-    // Hatching happens only when the player taps a ready egg: it rises to the middle of the picture,
-    // cracks slowly, bursts, and the pet comes out. Stage is the place in the air where that is shown.
-    static readonly Vector3 Stage = new Vector3(0, 9, -14);
-    const float RiseTime = .9f, BurstTime = 4.2f, OutTime = 1.5f;
-    readonly Dictionary<int, int> cracks = new Dictionary<int, int>();
+    // ---------- hatching: only when the player taps a ready egg ----------
+    // The egg rises to the middle of the picture. Something pecks from inside, the egg rocks and hairlines spread; the top is pushed
+    // open, tips over the edge and falls; the pet looks out, looks around and hops up while the rest of the shell drops away.
+    static readonly Vector3 Stage = new Vector3(0, 9, -14); // the place in the air where that is shown
+    const float ZoomTime = .9f, BurstTime = 4.5f, OutTime = 3.1f;
+    static readonly float[] Pecks = { .1f, .85f, 1.4f, 1.9f, 2.25f, 2.55f, 2.8f, 3 }; // seconds after the camera has arrived
     bool born; // the open window shows a pet that has just come out
-    Vector3 riseFrom, eyeFrom; Quaternion lookFrom;
+    Transform shellTop, shell, shellGlow;
+    int pecked, shellKind; float tipSide;
+    Vector3 shellAt, eyeFrom; Quaternion lookFrom;
 
     bool Ripe(Pet e) => Rules.HatchLeft(e) <= 0;
 
@@ -55,74 +58,110 @@ public partial class Game
         if (i < 0 || !Ripe(e) || panel != "" || caught >= 0 || heist > 0) return;
         if (save.friends.Count >= Rules.Slots(save)) { Say("울타리가 꽉 찼어요. 펫을 보내거나 합성해 주세요!"); return; }
         SyncYard();
-        riseFrom = NestPos(e.nest); eyeFrom = cam.transform.position; lookFrom = cam.transform.rotation;
+        shellAt = NestPos(e.nest); shellKind = e.kind; pecked = 0; tipSide = Random.value < .5f ? -1 : 1;
+        shell = Art.Shell(e.kind, false); shellTop = Art.Shell(e.kind, true); // closed they look like the egg
+        shellGlow = shell.Find("glow");
+        eggGos[e.id].SetActive(false);
+        eyeFrom = cam.transform.position; lookFrom = cam.transform.rotation;
         focus = i; toastUntil = 0; cardUntil = 0;
         Open("crack");
+        Tip(0, 0);
     }
 
-    // How far the camera stands so that something this tall fills a bit more than half the picture.
-    static Vector3 StageEye(float tall) => new Vector3(0, tall * .12f, -tall * 1.7f);
+    // Puts both halves in place: the whole egg leans by rock, the top is open by tip degrees around one end of its edge.
+    void Tip(float rock, float tip)
+    {
+        float size = Art.EggSize(shellKind);
+        var lean = Quaternion.Euler(rock * .35f, 0, rock);
+        var open = Quaternion.Euler(0, 0, -tipSide * tip);
+        Vector3 hinge = new Vector3(tipSide * .56f, Art.BreakY, 0) * size;
+        shell.SetPositionAndRotation(shellAt, lean);
+        shellTop.SetPositionAndRotation(shellAt + lean * (hinge + open * new Vector3(-tipSide * .56f * size, 0, 0)), lean * open);
+    }
+
+    void DropChips(int n, float speed)
+    {
+        float size = Art.EggSize(shellKind);
+        for (int i = 0; i < n; i++)
+        {
+            float a = Random.Range(-2.6f, -.5f); // the side the camera sees
+            var way = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+            var chip = Art.Chip(shellKind, Random.Range(.05f, .12f) * size);
+            chip.SetPositionAndRotation(shellAt + (way * .6f + Vector3.up * Art.BreakY) * size, Random.rotation);
+            chip.gameObject.AddComponent<ShellPiece>().Throw(way * Random.Range(.3f, 1) * speed + Vector3.up * Random.Range(.2f, 1) * speed, Random.insideUnitSphere * 500, 6);
+        }
+    }
 
     void UpdateCrack()
     {
-        var e = save.eggs[focus]; var t = eggGos[e.id].transform;
-        float tall = Art.EggSize(e.kind) * 1.5f, up = Mathf.SmoothStep(0, 1, panelTime / RiseTime);
-        float shake = Mathf.Clamp01((panelTime - RiseTime) / (BurstTime - RiseTime));
-        // it shakes in fits, a little harder each time, and stands still in between
-        float fit = Mathf.Max(0, Mathf.Sin((panelTime - RiseTime) * Mathf.PI * 2 / 1.1f)) * (panelTime > RiseTime ? 1 : 0);
-        if (shake > .85f) fit = 1;
-        t.position = Vector3.Lerp(riseFrom, Stage, up) + Vector3.right * (Mathf.Sin(Time.time * 55) * .05f * fit * shake * tall);
-        t.rotation = Quaternion.Euler(0, 0, Mathf.Sin(Time.time * 34) * (3 + 11 * shake) * fit);
-        Vector3 mid = Stage + Vector3.up * tall / 2, eye = mid + StageEye(tall) * (1 - .12f * shake);
+        float size = Art.EggSize(shellKind), up = Mathf.SmoothStep(0, 1, panelTime / ZoomTime), t = panelTime - ZoomTime;
+        shellAt = Vector3.Lerp(NestPos(save.eggs[focus].nest), Stage, up);
+        Vector3 mid = Stage + Vector3.up * .8f * size, eye = mid + new Vector3(0, .6f, -2.9f) * size;
         cam.transform.position = Vector3.Lerp(eyeFrom, eye, up);
         cam.transform.rotation = Quaternion.Slerp(lookFrom, Quaternion.LookRotation(mid - eye), up);
-        if (panelTime > RiseTime) CrackTo(e, 1 + (int)(shake * Art.CrackSteps));
+        while (pecked < Pecks.Length && t >= Pecks[pecked])
+        {
+            Art.Crack(shell, pecked++, Pecks.Length);
+            if (pecked > 2) DropChips(1 + pecked / 4, 1.2f);
+            sound.PlayOneShot(sPick, .25f + pecked * .05f);
+        }
+        // every peck makes the egg rock once, and it swings out like a heavy thing on a round foot
+        float since = pecked > 0 ? t - Pecks[pecked - 1] : 0, rock = (2 + pecked * .6f) * Mathf.Exp(-5 * since) * Mathf.Sin(since * 19) * (pecked % 2 == 0 ? 1 : -1);
+        float push = Mathf.Clamp01((t - 3.05f) / (BurstTime - ZoomTime - 3.05f)); // two tries to lift the top
+        Tip(pecked > 0 ? rock : 0, push * 3 + Mathf.Abs(Mathf.Sin(push * Mathf.PI * 2)) * 5);
         if (panelTime < BurstTime) return;
+        foreach (Transform c in shell) if (c.name == "crack") Destroy(c.gameObject);
+        DropChips(9, 2.2f);
         save.metFirst = true;
         focus = OpenEgg(focus);
         cardUntil = 0;
         Open("meet");
         born = true;
+        UpdateBorn(herd[save.friends[focus].id]);
         Persist();
     }
 
-    // The pet grows out of the shell while the camera moves up to it.
     void UpdateBorn(Walker w)
     {
-        float full = 1.25f * WorldPetScale, k = Mathf.Clamp01(panelTime / OutTime), grow = 1 - Mathf.Pow(1 - k, 3);
-        float hop = Mathf.Sin(k * Mathf.PI) * .2f;
-        Vector3 mid = Stage + Vector3.up * .5f;
+        float t = panelTime, size = Art.EggSize(shellKind);
+        // the top: pushed over its edge, then it turns over and falls out of the picture
+        const float Over = .5f;
+        if (t < Over) Tip(0, 3 + 72 * (t / Over) * (t / Over));
+        else
+        {
+            float f = Mathf.Min(t - Over, 2);
+            shellTop.SetPositionAndRotation(shellAt + new Vector3(tipSide * (.415f + 1.1f * f) * size, 1.306f * size - 7 * f * f, 0), Quaternion.Euler(-40 * f, 0, -tipSide * (75 + 260 * f)));
+        }
+        if (shellGlow) { shellGlow.localScale *= Mathf.Exp(-4 * Time.deltaTime); if (t > 1) Destroy(shellGlow.gameObject); }
+
+        // the pet: as large as the egg has room for; it has its own size again after the window
+        float big = 1.25f * WorldPetScale * 1.15f * size;
+        float rise = Mathf.SmoothStep(0, 1, (t - .25f) / .7f), hop = Mathf.Clamp01((t - 2.15f) / .5f);
+        float curled = Mathf.Lerp(Mathf.Lerp(.55f, .8f, rise), 1, hop); // it fits into the shell and stretches when it comes out
+        float look = t > 1.05f && t < 1.95f ? Mathf.Sin((t - 1.05f) / .9f * Mathf.PI * 2) * 38 : 0;
+        Vector3 inside = new Vector3(0, Mathf.Lerp(.28f, .36f, rise) * size, 0), front = new Vector3(0, .5f * size, 0);
+        Vector3 at = shellAt + Vector3.Lerp(inside, front, hop) + Vector3.up * (4 * hop * (1 - hop) * .35f + Mathf.Sin(t * 2.5f) * .03f * hop) * size;
+        float crouch = t < 2.15f ? Mathf.Clamp01((t - 1.95f) / .2f) * .16f : -.08f * Mathf.Sin(hop * Mathf.PI);
         w.t.gameObject.SetActive(true);
-        w.t.localScale = Vector3.one * full * Mathf.Lerp(.15f, 1, grow);
-        w.t.SetPositionAndRotation(mid + Vector3.up * hop, Quaternion.Euler(0, 180 + (1 - grow) * 720, 0));
-        Vector3 near = new Vector3(0, 2.2f, -7.5f) * WorldPetScale, far = StageEye(2.6f);
-        cam.transform.position = mid + Vector3.Lerp(far, near, Mathf.SmoothStep(0, 1, k));
-        cam.transform.LookAt(mid + Vector3.up * .1f * WorldPetScale);
+        w.t.localScale = new Vector3(1 + crouch * .5f, 1 - crouch, 1 + crouch * .5f) * big * curled;
+        w.t.SetPositionAndRotation(at, Quaternion.Euler(0, 180 + look, 0));
+        // the lower half is kicked away and drops
+        float drop = Mathf.Clamp(t - 2.2f, 0, 2);
+        shell.SetPositionAndRotation(shellAt + new Vector3(-tipSide * .5f * drop, -7 * drop * drop, 0), Quaternion.Euler(30 * drop, 0, tipSide * 80 * drop));
+
+        Vector3 mid = shellAt + Vector3.up * .8f * size, eye = mid + new Vector3(0, .6f, -2.9f) * size;
+        float zoom = big / 1.25f, near = Mathf.SmoothStep(0, 1, (t - 2.2f) / .85f);
+        Vector3 petAt = shellAt + front, petEye = petAt + new Vector3(0, 2.2f, -7.5f) * zoom;
+        cam.transform.position = Vector3.Lerp(eye, petEye, near);
+        cam.transform.rotation = Quaternion.Slerp(Quaternion.LookRotation(mid - eye), Quaternion.LookRotation(petAt + Vector3.up * .1f * zoom - petEye), near);
     }
 
     void Settle()
     {
         born = false;
+        Destroy(shell.gameObject); Destroy(shellTop.gameObject);
         if (focus < save.friends.Count) Place(focus, PenMid);
         vel = Vector3.zero;
-    }
-
-    void CrackTo(Pet e, int count)
-    {
-        cracks.TryGetValue(e.id, out int n);
-        for (; n < Mathf.Min(count, Art.CrackSteps); n++) { Art.Crack(eggGos[e.id].transform, n); sound.PlayOneShot(sPick, .5f); }
-        cracks[e.id] = n;
-    }
-
-    // The top flies off, the bottom drops away, splinters all around.
-    void Shatter(Pet e, Vector3 at)
-    {
-        if (eggGos.TryGetValue(e.id, out var go)) { Destroy(go); eggGos.Remove(e.id); }
-        cracks.Remove(e.id);
-        float side = Random.value < .5f ? -1 : 1;
-        Art.Shell(e.kind, true, at).gameObject.AddComponent<ShellPiece>().Throw(new Vector3(side * 3, 8, 3), new Vector3(200, 60, side * -260), 1.6f);
-        Art.Shell(e.kind, false, at).gameObject.AddComponent<ShellPiece>().Throw(new Vector3(side * -1.5f, 1, 2), new Vector3(60, 0, side * 90), 1.6f);
-        for (int i = 0; i < 3; i++) Burst(at + Vector3.up * (.5f + i * .6f), i == 1 ? Color.white : Art.EggColor(e.kind), 12, 7);
     }
 
     void UpdateYard(float dt)
@@ -208,20 +247,24 @@ public partial class Game
     }
 }
 
-// A piece of a broken egg: flies, falls, lies still and shrinks away. It goes on while a window is open.
+// A splinter of a broken egg: flies, bounces a little, lies still and shrinks away. It goes on while a window is open.
 public class ShellPiece : MonoBehaviour
 {
-    Vector3 v, turn; float life; float floor;
-    public void Throw(Vector3 speed, Vector3 spin, float seconds) { v = speed; turn = spin; life = seconds; floor = 0; }
+    Vector3 v, turn; float life;
+    public void Throw(Vector3 speed, Vector3 spin, float seconds) { v = speed; turn = spin; life = seconds; }
     void Update()
     {
         float dt = Mathf.Min(Time.deltaTime, .05f);
         if ((life -= dt) <= 0) { Destroy(gameObject); return; }
-        if (v != Vector3.zero) v += Vector3.down * 22 * dt;
+        if (life < .4f) transform.localScale *= 1 - 5 * dt;
+        if (v == Vector3.zero) return;
+        v += Vector3.down * 14 * dt;
         transform.position += v * dt;
-        if (transform.position.y < floor) { transform.position = new Vector3(transform.position.x, floor, transform.position.z); v = Vector3.zero; turn = Vector3.zero; }
         transform.Rotate(turn * dt);
-        if (life < .35f) transform.localScale *= 1 - 5 * dt;
+        if (transform.position.y > .04f || v.y > 0) return;
+        transform.position = new Vector3(transform.position.x, .04f, transform.position.z);
+        if (v.y < -1.5f) { v = new Vector3(v.x * .5f, -v.y * .3f, v.z * .5f); turn *= .5f; }
+        else { v = Vector3.zero; transform.rotation = Quaternion.Euler(0, transform.eulerAngles.y, 0); }
     }
 }
 

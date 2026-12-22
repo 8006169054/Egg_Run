@@ -611,18 +611,17 @@ public partial class Game : MonoBehaviour
     // An egg opens by itself or by tapping: the only place where a lucky hatch can happen. Returns the pet's place in the list.
     int OpenEgg(int egg)
     {
-        Vector3 at = panel == "crack" ? Stage : NestPos(save.eggs[egg].nest);
-        var shell = save.eggs[egg];
+        Vector3 at = NestPos(save.eggs[egg].nest);
         int i = Rules.Hatch(save, egg);
         if (i < 0) return i;
-        Shatter(shell, at); // before luck changes its kind
         var p = save.friends[i];
         bool lucky = Rules.Lucky(p, UnityEngine.Random.value);
         Born(i, at);
         if (lucky)
         {
             int tier = Rules.Tier(p.kind);
-            for (int k = 0; k < 6; k++) Burst(at + Vector3.up * (1 + k * .3f), k % 2 == 0 ? C(Art.TierCol[tier]) : Color.HSVToRGB(k / 6f, .6f, 1), 10, 9);
+            if (panel == "crack") for (int k = 0; k < 40; k++) Bit(shellAt + Vector3.up * Art.EggSize(p.kind) * .8f, Color.HSVToRGB(k / 40f, .6f, 1), UnityEngine.Random.insideUnitSphere * 2.5f + Vector3.up * 3, 1.1f, .09f, k % 2 == 0); // small ones, the camera is close
+            else for (int k = 0; k < 6; k++) Burst(at + Vector3.up * (1 + k * .3f), k % 2 == 0 ? C(Art.TierCol[tier]) : Color.HSVToRGB(k / 6f, .6f, 1), 10, 9);
             sound.PlayOneShot(sBuy);
             Say($"부화 대박! 한 등급 위 {Rules.Rarity[tier]} 펫이 태어났어요!");
         }
@@ -636,7 +635,7 @@ public partial class Game : MonoBehaviour
         var p = save.friends[i];
         Place(i, at);
         bool isNew = Rules.Discover(save, p.kind, p.look);
-        Burst(at + Vector3.up, C(0xFFF3DC), 14, 6);
+        if (panel != "crack") Burst(at + Vector3.up, C(0xFFF3DC), 14, 6);
         sound.PlayOneShot(sHatch);
         card = p; cardNew = isNew; cardUntil = Time.time + 5;
         Grow();

@@ -9,6 +9,6 @@ sed 's/"dependencies": {/"dependencies": { "com.unity.modules.screencapture": "1
 "$UNITY" -batchmode -projectPath "$WORK" -executeMethod TestBuild.Go -logFile "$WORK/build.log" || { grep -E "error CS|Shader error|Exception" "$WORK/build.log" | sort -u | head -20; echo "build failed: $WORK/build.log"; exit 1; }
 rm -rf "$SHOTS"; mkdir -p "$SHOTS"
 GAME="$WORK/Play/EggRun.exe"; [ -d "$WORK/Play/EggRun.app" ] && GAME="$(ls "$WORK/Play/EggRun.app/Contents/MacOS/"* | head -1)"
-"$GAME" -autotest $1 -out "$SHOTS" -logFile "$SHOTS/run.log" > "$SHOTS/console.log" 2>&1
+"$GAME" -autotest "$@" -out "$SHOTS" -logFile "$SHOTS/run.log" > "$SHOTS/console.log" 2>&1
 grep -aE "^AT|Exception" "$SHOTS/run.log"
 grep -aq "^AT DONE" "$SHOTS/run.log" && ! grep -aq "Exception" "$SHOTS/run.log"

@@ -312,63 +312,164 @@ public static partial class Art
         if (!egg) egg = Sphere(.2f);
         Vector3 size = V(1.15f, 1.5f, 1.15f);
         Make(root, egg, V(0, .75f, 0), size, Vector3.zero, C(EggCol[rare]), rare >= 3 ? .65f : rare == 2 ? .45f : 0, 0);
-        Color spot = rare == 0 ? Moss[biome] : C(EggSpot[rare]);
-        for (int i = 0; i < 14; i++)
-        {
-            float y = 1 - (i + .5f) / 7, a = i * 2.4f, k = Mathf.Sqrt(1 - y * y) * (1 - .2f * y);
-            var p = V(Mathf.Cos(a) * k * size.x, y * size.y, Mathf.Sin(a) * k * size.z) / 2 + V(0, .75f, 0);
-            var face = Quaternion.LookRotation((p - V(0, .75f, 0)).normalized).eulerAngles;
-            float s = .16f + i % 3 * .07f;
-            if (rare >= 4 && i % 2 == 0) Box(root, p, V(.18f, .18f, .5f), spot, face + V(0, 0, 45), .8f);
-            else Ball(root, p, V(s, s, .06f), spot, face, rare > 1 ? 1 : 0);
-        }
-        if (rare == 5) for (int i = 0; i < 10; i++) Box(root, V(Mathf.Cos(i * .628f) * .95f, .8f + Mathf.Sin(i * .628f) * .22f, Mathf.Sin(i * .628f) * .95f), V(.15f, .15f, .15f), C(EggLight[5]), V(45, i * 36, 45), 1);
-        if (rare >= 4) for (int i = 0; i < 7; i++) Box(root, V(Mathf.Cos(i * .9f) * .5f, .25f, Mathf.Sin(i * .9f) * .5f), V(.35f, .4f, .2f), Stone[biome], V(0, -i * 51 + 90, 20));
+        Dress(root, id, 0);
         JoinRig(root, "egg" + id);
         if (rare >= 3) EggGlow(root, rare);
         root.localScale = Vector3.one * EggSize(id);
         return root.gameObject;
     }
 
-    // One step of a zigzag crack that starts in front, where the camera is, and runs around both sides; the last step is the whole back.
-    public const int CrackSteps = 6;
-    public static void Crack(Transform egg, int step)
+    // Spots, studs and stones of an egg: all of them (0), or those above (1) or below (-1) the line where it breaks.
+    static void Dress(Transform root, int id, int part)
     {
-        Vector3 P(int i) { float a = (i / 18f - .25f) * Mathf.PI * 2, y = i % 2 == 0 ? .2f : -.1f, k = Mathf.Sqrt(1 - y * y) * (1 - .2f * y) * .59f; return V(Mathf.Cos(a) * k, .75f + y * .75f, Mathf.Sin(a) * k); }
-        for (int i = -9; i < 9; i++)
+        int rare = Rules.Tier(id), biome = Rules.RegionOf(id);
+        Color spot = rare == 0 ? Moss[biome] : C(EggSpot[rare]);
+        for (int i = 0; i < 14; i++)
         {
-            int far = i < 0 ? -i - 1 : i;
-            if (Mathf.Min(far, CrackSteps - 1) != step) continue;
-            Vector3 a = P(i), b = P(i + 1);
-            Box(egg, (a + b) / 2, V(.07f, .07f, (b - a).magnitude + .04f), C(0x4A3426), Quaternion.LookRotation(b - a).eulerAngles);
+            float y = 1 - (i + .5f) / 7, a = i * 2.4f;
+            if (part != 0 && y > BreakAt(a) != part > 0) continue;
+            Vector3 p = OnEgg(a, y), mid = V(0, .75f, 0);
+            var face = Quaternion.LookRotation((p - mid).normalized).eulerAngles;
+            float s = .16f + i % 3 * .07f;
+            if (rare >= 4 && i % 2 == 0) Box(root, p, V(.18f, .18f, .5f), spot, face + V(0, 0, 45), .8f);
+            else Ball(root, p, V(s, s, .06f), spot, face, rare > 1 ? 1 : 0);
+        }
+        if (part > 0) return;
+        if (rare == 5) for (int i = 0; i < 10; i++) Box(root, V(Mathf.Cos(i * .628f) * .95f, .8f + Mathf.Sin(i * .628f) * .22f, Mathf.Sin(i * .628f) * .95f), V(.15f, .15f, .15f), C(EggLight[5]), V(45, i * 36, 45), 1);
+        if (rare >= 4) for (int i = 0; i < 7; i++) Box(root, V(Mathf.Cos(i * .9f) * .5f, .25f, Mathf.Sin(i * .9f) * .5f), V(.35f, .4f, .2f), Stone[biome], V(0, -i * 51 + 90, 20));
+    }
+
+    // ---------- a breaking egg ----------
+    // The shell breaks along an uneven line around its middle. Both halves are cut along the same line, so closed they look whole.
+    public const float BreakY = .765f; // height of the line in an egg of size 1
+    const int Teeth = 18;
+    static Vector2[] teeth; // angle and height (-1..1) of every corner of the line
+
+    static Vector2 Tooth(int i)
+    {
+        if (teeth == null)
+        {
+            teeth = new Vector2[Teeth];
+            var rnd = new System.Random(11);
+            for (int k = 0; k < Teeth; k++) teeth[k] = new Vector2((k + (float)rnd.NextDouble() * .7f - .35f) * Mathf.PI * 2 / Teeth, .02f + (k % 2 == 0 ? 1 : -1) * (.03f + (float)rnd.NextDouble() * .1f));
+        }
+        int turn = Mathf.FloorToInt(i / (float)Teeth);
+        return teeth[i - turn * Teeth] + new Vector2(turn * Mathf.PI * 2, 0);
+    }
+
+    static float BreakAt(float a)
+    {
+        a = Mathf.Repeat(a, Mathf.PI * 2);
+        for (int i = -1; i <= Teeth; i++)
+        {
+            Vector2 l = Tooth(i), r = Tooth(i + 1);
+            if (a >= l.x && a <= r.x) return Mathf.Lerp(l.y, r.y, (a - l.x) / (r.x - l.x));
+        }
+        return 0;
+    }
+
+    // A point on the egg by its angle and height from -1 to 1.
+    static Vector3 OnEgg(float a, float y, float size = 1)
+    {
+        float k = Mathf.Sqrt(Mathf.Max(0, 1 - y * y)) * (1 - .2f * y) * .575f * size;
+        return V(Mathf.Cos(a) * k, .75f + y * .75f * size, Mathf.Sin(a) * k);
+    }
+
+    static readonly Mesh[] halves = new Mesh[4]; // bottom outside, bottom inside, top outside, top inside
+    static void CutEgg()
+    {
+        const int Rows = 8, Cols = Teeth * 2;
+        for (int half = 0; half < 2; half++)
+        {
+            float pole = half == 1 ? 0 : Mathf.PI;
+            for (int side = 0; side < 2; side++)
+            {
+                var v = new List<Vector3>(); var n = new List<Vector3>(); var t = new List<int>();
+                void Tri(int a, int b, int c)
+                {
+                    bool turned = Vector3.Dot(Vector3.Cross(v[b] - v[a], v[c] - v[a]), n[a] + n[b] + n[c]) < 0;
+                    t.Add(a); t.Add(turned ? c : b); t.Add(turned ? b : c);
+                }
+                for (int i = 0; i <= Cols; i++)
+                {
+                    Vector2 l = Tooth(i / 2), e = i % 2 == 0 ? l : (l + Tooth(i / 2 + 1)) / 2;
+                    float from = Mathf.Acos(e.y);
+                    for (int r = 0; r <= Rows; r++)
+                    {
+                        float tilt = Mathf.Lerp(from, pole, r / (float)Rows);
+                        v.Add(OnEgg(e.x, Mathf.Cos(tilt), side == 0 ? 1 : .94f));
+                        n.Add(V(Mathf.Sin(tilt) * Mathf.Cos(e.x), Mathf.Cos(tilt), Mathf.Sin(tilt) * Mathf.Sin(e.x)) * (side == 0 ? 1 : -1));
+                    }
+                }
+                for (int i = 0; i < Cols; i++)
+                    for (int r = 0; r < Rows; r++)
+                    {
+                        int q = i * (Rows + 1) + r;
+                        Tri(q, q + 1, q + Rows + 1); Tri(q + 1, q + Rows + 2, q + Rows + 1);
+                    }
+                if (side == 1) // the broken edge shows how thick the shell is
+                    for (int i = 0; i <= Cols; i++)
+                    {
+                        Vector2 l = Tooth(i / 2), e = i % 2 == 0 ? l : (l + Tooth(i / 2 + 1)) / 2;
+                        int q = v.Count;
+                        v.Add(OnEgg(e.x, e.y)); v.Add(OnEgg(e.x, e.y, .94f));
+                        n.Add(half == 1 ? Vector3.down : Vector3.up); n.Add(n[q]);
+                        if (i > 0) { Tri(q - 2, q - 1, q); Tri(q - 1, q + 1, q); }
+                    }
+                halves[half * 2 + side] = Build(v, n, t);
+            }
         }
     }
 
-    // The upper or lower half of an empty shell, coloured like the egg outside and pale inside.
-    static readonly Mesh[] halves = new Mesh[2];
-    public static Transform Shell(int id, bool top, Vector3 at)
+    // One half of a shell. The upper one turns around the middle of its broken edge, the lower one around its foot.
+    public static Transform Shell(int id, bool top)
     {
-        if (!egg) egg = Sphere(.2f);
-        if (!halves[0])
-            for (int h = 0; h < 2; h++)
-            {
-                Vector3[] v = egg.vertices, n = egg.normals; int[] t = egg.triangles;
-                var keep = new List<int>();
-                for (int i = 0; i < t.Length; i += 3) if ((v[t[i]].y + v[t[i + 1]].y + v[t[i + 2]].y > 0) == (h == 1)) { keep.Add(t[i]); keep.Add(t[i + 1]); keep.Add(t[i + 2]); }
-                int m = v.Length, k = keep.Count;
-                var vs = new List<Vector3>(v); var ns = new List<Vector3>(n);
-                for (int i = 0; i < m; i++) { vs.Add(v[i] * .97f); ns.Add(-n[i]); }
-                for (int i = 0; i < k; i += 3) { keep.Add(keep[i] + m); keep.Add(keep[i + 2] + m); keep.Add(keep[i + 1] + m); }
-                var white = new Color[m * 2]; for (int i = 0; i < white.Length; i++) white[i] = Color.white;
-                halves[h] = new Mesh { vertices = vs.ToArray(), normals = ns.ToArray(), colors = white, triangles = keep.ToArray() };
-            }
-        int rare = Rules.Tier(id);
-        var root = Joint(null, at);
-        Make(root, halves[top ? 1 : 0], V(0, .75f, 0), V(1.15f, 1.5f, 1.15f), Vector3.zero, C(EggCol[rare]), rare >= 3 ? .4f : 0, 0);
+        if (!halves[0]) CutEgg();
+        int rare = Rules.Tier(id), h = top ? 2 : 0;
+        var root = Joint(null, Vector3.zero);
+        var body = Joint(root, V(0, top ? -BreakY : 0, 0));
+        Make(body, halves[h], Vector3.zero, Vector3.one, Vector3.zero, C(EggCol[rare]), rare >= 3 ? .65f : rare == 2 ? .45f : 0, 0);
+        Make(body, halves[h + 1], Vector3.zero, Vector3.one, Vector3.zero, C(0xFFF4DF), .25f, 0);
+        Dress(body, id, top ? 1 : -1);
+        if (!top && rare >= 3) EggGlow(root, rare);
         root.localScale = Vector3.one * EggSize(id);
         return root;
     }
-    public static Color EggColor(int id) => C(EggCol[Rules.Tier(id)]);
+
+    // The next piece of the crack: hairlines that start in front, where the camera is, and run around both sides.
+    public static void Crack(Transform shell, int step, int steps)
+    {
+        for (int i = 0; i < Teeth; i++)
+        {
+            Vector2 l = Tooth(i), r = Tooth(i + 1);
+            float far = Mathf.Abs(Mathf.DeltaAngle((l.x + r.x) / 2 * Mathf.Rad2Deg, -90)) / 180;
+            if (Mathf.Min((int)(far * steps), steps - 1) != step) continue;
+            Vector2 m = (l + r) / 2;
+            Hairline(shell, l, m, .02f); Hairline(shell, m, r, .02f);
+            float up = i % 2 == 0 ? 1 : -1, lean = i % 3 - 1; // a side crack with a kink runs off from the corner
+            Vector2 a = l + new Vector2(.05f + lean * .06f, up * .1f), b = a + new Vector2(-lean * .09f, up * (.05f + i % 4 * .04f));
+            Hairline(shell, l, a, .014f); Hairline(shell, a, b, .009f);
+        }
+    }
+
+    static Mesh brick;
+    static void Hairline(Transform shell, Vector2 from, Vector2 to, float width)
+    {
+        if (!brick) brick = FlatBox(Vector3.one / 2);
+        Vector3 a = OnEgg(from.x, from.y), b = OnEgg(to.x, to.y);
+        var g = Make(shell, brick, (a + b) / 2, V(width, width, (b - a).magnitude + width / 2), Quaternion.LookRotation(b - a).eulerAngles, C(0x3B2A20), 0, 0);
+        g.name = "crack";
+    }
+
+    // A splinter of the shell.
+    public static Transform Chip(int id, float size)
+    {
+        if (!brick) brick = FlatBox(Vector3.one / 2);
+        var root = Joint(null, Vector3.zero);
+        Make(root, brick, Vector3.zero, V(size, size * .14f, size * .7f), Vector3.zero, C(EggCol[Rules.Tier(id)]), 0, 0);
+        Make(root, brick, V(size * .2f, -size * .12f, size * .1f), V(size * .8f, size * .14f, size * .6f), V(0, 35, 0), C(0xFFF4DF), 0, 0);
+        return root;
+    }
 
     // Soft light behind the egg in the colour of its grade; larger and with more rays for every grade.
     static readonly Material[] glows = new Material[6];
@@ -379,6 +480,7 @@ public static partial class Art
         if (!glows[rare]) { glows[rare] = new Material(Resources.Load<Shader>("Glow")) { color = C(EggLight[rare]) }; glows[rare].SetFloat("_Rays", 4 + rare * 2); }
         var g = Make(egg, square, V(0, .8f, 0), Vector3.one * (2.6f + rare * .3f), Vector3.zero, Color.white, 0, 0);
         var r = g.GetComponent<MeshRenderer>();
+        g.name = "glow";
         r.sharedMaterial = glows[rare];
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }

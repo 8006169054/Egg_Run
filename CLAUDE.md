@@ -33,7 +33,7 @@
 1. Unity Hub에서 `6000.7.1f1`을 설치한다. **Android Build Support**와 그 아래 SDK·NDK, OpenJDK도 함께 고른다.
 2. APK 빌드: `bash build.sh` → `Builds/egg.apk`. 배포할 때는 저장소 맨 위 `EggRun.apk`로 복사해 올린다.
 3. 시험: `bash tools/test.sh -sky` (모드 없이 실행하면 전체, 약 5분). `AT`로 시작하는 줄이 결과이고 화면은 `~/EggRunTest/shots`에 남는다.
-   모드: `-sky`(날씨·알 깨우기) `-curve`(휘는 길) `-steal` `-quit` `-income` `-train` `-time` `-pets` `-lucky` `-grade` `-sell` `-lay` `-ui` `-heroes` `-shop` `-walk`.
+   모드: `-sky`(날씨·알 깨우기, `-sky -eggonly`는 알만) `-curve`(휘는 길) `-steal` `-quit` `-income` `-train` `-time` `-pets` `-lucky` `-grade` `-sell` `-lay` `-ui` `-heroes` `-shop` `-walk`.
    전체 시험에 나오는 `region 8 in STUCK`은 시험 도구의 한계이며 게임 오류가 아니다. `-walk`로 따로 확인한다.
 4. Unity는 한 번에 하나만 실행한다. 스크립트는 프로젝트를 홈 폴더에 복사해 빌드한다(안드로이드 도구가 한글 폴더에서 실패한다).
 
@@ -47,7 +47,7 @@
 
 ## 지금 상태 (2026-12-22)
 
-올려 둔 `EggRun.apk`는 1.2.0(코드 3)이고 소스와 같다. 다음 배포는 1.3.0 / 코드 4로 한다.
+올려 둔 `EggRun.apk`는 1.3.0(코드 4)이다. 소스와 같다. 다음 배포는 1.4.0 / 코드 5로 한다.
 휴대폰에서 아직 확인하지 못한 것: 가로 회전, 뒤로가기 종료, 화면 속도.
 
 APK 받는 주소: https://github.com/8006169054/Egg_Run/raw/master/EggRun.apk

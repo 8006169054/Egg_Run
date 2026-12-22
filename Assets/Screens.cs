@@ -472,7 +472,7 @@ public partial class Game
         if (panel == "crack")
         {
             var e = save.eggs[focus];
-            Text(new Rect(x - 300, 44, 600, 80), panelTime < RiseTime ? Rules.Grade(e.kind) + " 알" : panelTime < BurstTime - .9f ? "두근두근..." : "나온다!", 46, C(Art.EggLight[Rules.Tier(e.kind)]));
+            Text(new Rect(x - 300, 44, 600, 80), panelTime < ZoomTime ? Rules.Grade(e.kind) + " 알" : panelTime < BurstTime - .9f ? "두근두근..." : "나온다!", 46, C(Art.EggLight[Rules.Tier(e.kind)]));
             return;
         }
         if (panel == "meet")
